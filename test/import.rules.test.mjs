@@ -39,7 +39,15 @@ try {
  await element('salesMappingFile').onchange();
  assert.match(element('salesMappingStatus').textContent,/1/);
  assert.equal(element('commitSales').disabled,false);
+ const progress=[],label=element('uploadProgressLabel'),counts=element('uploadProgressCount');
+ Object.defineProperty(label,'textContent',{get(){return progress.at(-1)||'';},set(value){progress.push(value);}});
+ const milestones=[];
+ Object.defineProperty(counts,'textContent',{get(){return milestones.at(-1)?.count||'';},set(value){milestones.push({phase:label.textContent,count:value});}});
  await run.commitSales();
+ assert.ok(milestones.some(x=>x.phase==='جاري فهرسة الصيدليات...'&&x.count==='0 / 2 صيدلية'));
+ assert.ok(milestones.some(x=>x.phase==='جاري فهرسة الصيدليات...'&&x.count==='2 / 2 صيدلية'));
+ assert.ok(milestones.some(x=>x.phase==='جاري تثبيت اكتمال الرفع...'));
+ assert.equal(label.textContent,'اكتمل الرفع والاعتماد بنجاح');
  assert.equal(run.isoDate('31-02-2026'),'');
  const legacy=rec(0);legacy.splice(1,0,'000123');const legacyCols=[...cols];legacyCols.splice(1,0,'رقم الفاتورة');
  const legacyOther=[...legacy];legacyOther[5]='Different product';
