@@ -1,3 +1,4 @@
+import {projectReservationSeed} from './spark-reservation-seed.mjs';
 
 export const PILOT_LIMITS = Object.freeze({imports:8, pharmacies:25, sourceReads:12000, page:200, bytes:180000});
 const manifestID = /^upload_[0-9a-f]{64}$/;
@@ -47,7 +48,7 @@ function projectCompletedSales(manifests,chunks){
  return {processed,balances:[...balances.values()],assignments:[...owner.entries()].filter(([,d])=>!d.conflict).map(([pharmacyCode,d])=>({pharmacyCode,...d}))};
 }
 
-export async function preparePilot(spec,store,{progress=()=>{},signal}={}){
+async function preparePilotInternal(spec,store,{progress=()=>{},signal}={},withReservation=false){
   checkSpec(spec);
   const importIds=[...spec.importIds].sort(), pharmacyCodes=[...spec.pharmacyCodes].sort();
   const checkCancellation=()=>{if(signal?.aborted)throw new Error('pilot-paused');};
@@ -105,8 +106,18 @@ export async function preparePilot(spec,store,{progress=()=>{},signal}={}){
     rows.push(Object.freeze({id,data:Object.freeze(data)}));
   }
   const generation=await digest({schema:1,binding,importIds,rows});
-  return Object.freeze({generation,binding:Object.freeze(binding),importIds:Object.freeze(importIds),rows:Object.freeze(rows),expectedReads:expected+2*importIds.length,processed:full.processed});
+  const plan=Object.freeze({generation,binding:Object.freeze(binding),importIds:Object.freeze(importIds),rows:Object.freeze(rows),expectedReads:expected+2*importIds.length,processed:full.processed});
+  if(!withReservation)return plan;
+  checkCancellation();
+  const scopedRows=chunks.filter(c=>approved.has(c.pharmacyCode)).flatMap(c=>c.records);
+  const scopes=new Map(pharmacyCodes.map(code=>[code,assigned.get(code).supervisorKey]));
+  const ledger=await projectReservationSeed(plan,scopedRows,scopes);
+  return {plan,ledger};
+
 }
+
+export function preparePilot(spec,store,options){return preparePilotInternal(spec,store,options);}
+export function prepareReservationPilot(spec,store,options){return preparePilotInternal(spec,store,options,true);}
 
 // The trusted admin can resume by supplying the same immutable prepared plan.
 // Do not activate on the same call: review the metadata and explicitly enable separately.
