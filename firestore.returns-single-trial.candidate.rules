@@ -294,10 +294,10 @@ service cloud.firestore {
         && request.resource.data.repKey == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repKey
         && request.resource.data.repUid == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repUid
         && request.resource.data.pilotGeneration == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.pilotGeneration;
-      allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),resource.data) && sparkPilotActive(resource.data);
+      allow get: if verifiedGoogle() && balanceId == launch().balanceId && sparkViewStock(sparkActor(),resource.data) && sparkPilotActive(resource.data);
     }
     match /spark_batch_ledger/{balanceId} {
-      allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data) && sparkPilotActive(get(sparkStockPath(balanceId)).data);
+      allow get: if verifiedGoogle() && balanceId == launch().balanceId && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data) && sparkPilotActive(get(sparkStockPath(balanceId)).data);
       allow create: if verifiedGoogle() && sparkLedgerWrite(balanceId,request.resource.data,0,sparkActor());
       allow update: if verifiedGoogle() && (('lastRevision' in request.resource.data)
         ? sparkCorrectionLedger(balanceId,request.resource.data,resource.data.reserved,sparkActor())
