@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.pilot-only.candidate.rules"},"emulators":{"firestore":{"port":8797}}}
