@@ -50,6 +50,14 @@
             </div>
             <div class="row-actions user-form-actions"><button id="saveUser" type="submit" class="btn primary"><i class="ph ph-floppy-disk"></i> حفظ المستخدم</button><button id="cancelUserEdit" type="button" class="btn secondary hidden"><i class="ph ph-x"></i> إلغاء التعديل</button></div>
         </form>
+        <div id="mappingUserDirectory" class="user-form-panel">
+            <div class="title-row"><div><h3>الأسماء من ملف الربط</h3><p>المندوبون والمشرفون من ورقة Supervisors. باقي الأدوار تضاف يدويا.</p></div>
+            <div class="actions"><button type="button" id="pickRosterMapping" class="btn secondary">اختيار ملف الربط</button><button type="button" id="clearRosterMapping" class="btn secondary hidden">إزالة القائمة من هذا المتصفح</button></div></div>
+            <p id="mappingRosterSummary" class="muted" role="status"></p>
+            <div id="mappingRosterFilters" class="field hidden"><label for="mappingRosterSearch">بحث بالاسم</label><input id="mappingRosterSearch" type="search" autocomplete="off" placeholder="اسم المندوب أو المشرف"></div>
+            <div id="mappingRosterRows"></div><button type="button" id="mappingRosterMore" class="btn secondary hidden">عرض المزيد</button>
+        </div>
+        <h3>حسابات Google المسجلة للدخول</h3>
         <div id="usersList" class="users-list"><div class="empty">جاري تحميل المستخدمين...</div></div>
     </section>
 
@@ -72,6 +80,6 @@
 </section>
 <section id="returns-history" class="card"><span class="returns-step" aria-hidden="true">03</span><span class="returns-kicker">النشاط</span><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
 </main>
-<script type="module" src="app.js?v=admin-sales-progress-1"></script>
+<script type="module" src="app.js?v=admin-mapping-roster-1"></script>
 </body>
 </html>

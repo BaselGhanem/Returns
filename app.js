@@ -1,3 +1,4 @@
+import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
 import { db, collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
 import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
 
@@ -610,17 +611,19 @@ function downloadMappingTemplate() {
     XLSX.writeFile(book,'Returns_Sales_Mapping.xlsx');
 }
 function readSalesMapping(book) {
-    const result={supervisors:new Map()};
+    const result={supervisors:new Map(),directory:[]};
     const lookups=[['Supervisors','اسم المندوب','اسم المشرف','supervisors']];
     for(const [name,left,right,key] of lookups){
         const sheet=book.Sheets[name];if(!sheet)continue;
-        XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false}).forEach((row,i)=>{
+        const entries=XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false});
+        entries.forEach((row,i)=>{
             const id=normalize(row[left]), value=text(row[right]);
             if(!id||!value)throw new Error(`ورقة ${name}، السطر ${i+2}: في اسم أو قيمة ربط ناقصة.`);
             const known=result[key].get(id);
             if(known&&known!==value)throw new Error(`ورقة ${name}، السطر ${i+2}: الاسم مربوط بقيمتين مختلفتين.`);
             result[key].set(id,value);
         });
+        try{result.directory=mappingDirectory(entries);}catch(error){result.directoryError=error.message;}
     }
     return result;
 }
@@ -661,6 +664,64 @@ async function commitSales(){const button=$(`commitSales`),fileInput=$(`salesFil
 async function loadUploadLogs(){const snap=await getDocs(query(collection(db,IMPORTS),orderBy(`updatedAt`,`desc`),limit(50))),rows=[];snap.forEach(item=>rows.push({id:item.id,...item.data()}));const labels={completed:`مكتمل`,uploading:`قيد الرفع`,paused:`متوقف مؤقتًا`};$(`uploadLogs`).innerHTML=rows.length?`<div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الملف</th><th>السجلات</th><th>Documents</th><th>الحالة</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${dateText(row.completedAt||row.updatedAt||row.createdAt||row.startedAt)}</td><td>${escapeHtml(row.fileName)}</td><td>${number(row.records).toLocaleString(`en-US`)}</td><td>${number(row.completedDocuments||row.documents).toLocaleString(`en-US`)}</td><td><span class="status ${row.status===`completed`?`approved_for_export`:`pending_returns_manager`}">${labels[row.status]||`مكتمل قديم`}</span></td></tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا توجد ملفات مرفوعة.</div>`;}
 let adminUsers = [];
 
+
+let mappingUserDirectory=[],mappingRosterLimit=20,mappingRosterSaved=false;
+function renderMappingDirectory(){
+    const target=$('mappingRosterRows'),summary=$('mappingRosterSummary');
+    if(!target||!summary)return;
+    const show=mappingUserDirectory.length>0;
+    $('mappingRosterFilters').classList.toggle('hidden',!show);
+    $('clearRosterMapping').classList.toggle('hidden',!show);
+    if(!show){target.replaceChildren();$('mappingRosterMore').classList.add('hidden');summary.textContent='اختار ملف الربط حتى تظهر الأسماء هنا. ما بينعمل أي حساب تلقائيا.';return;}
+    const matches=matchMappingUsers(mappingUserDirectory,adminUsers);
+    const counts=matches.reduce((acc,row)=>{acc[row.role]++;return acc;},{representative:0,supervisor:0});
+    summary.textContent=counts.representative+' مندوب | '+counts.supervisor+' مشرف. '+(mappingRosterSaved?'القائمة محفوظة في هذا المتصفح فقط.':'القائمة مؤقتة بهاي الصفحة.')+' صلاحية الدخول من حساب Google المسجل.';
+    const query=normalize($('mappingRosterSearch').value);
+    const filtered=matches.filter(item=>!query||normalize(item.name).includes(query));
+    const visible=filtered.slice(0,mappingRosterLimit);
+    $('mappingRosterMore').classList.toggle('hidden',filtered.length<=visible.length);
+    if(!visible.length){target.replaceChildren();target.textContent='ما في اسم مطابق.';return;}
+    const table=document.createElement('table');table.className='table';
+    const wrap=document.createElement('div');wrap.className='table-wrap';wrap.append(table);
+    const header=table.createTHead().insertRow();
+    for(const label of ['الاسم من الربط','الدور','الدخول','الإجراء']){const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);}
+    const body=table.createTBody();
+    for(const item of visible){
+      const row=body.insertRow();
+      row.insertCell().textContent=item.name;row.insertCell().textContent=userRoleLabel(item.role);
+      row.insertCell().textContent=item.active?'حساب فعال':item.paused?'حساب موقوف':'غير مربوط بحساب Google';
+      const action=row.insertCell();
+      if(item.active||item.paused){action.textContent='موجود بقائمة الحسابات';continue;}
+      const button=document.createElement('button');button.type='button';button.className='btn secondary compact';button.textContent='ربط بحساب Google';
+      button.onclick=()=>{
+        if($('userId').value||$('userName').value.trim()||$('userEmail').value.trim()){
+          if(!confirm('تبديل الاسم الحالي بالاسم من ملف الربط؟ ما راح ينحفظ اي تعديل من النموذج الحالي.'))return;
+        }
+        resetUserForm();$('userName').value=item.name;$('userRole').value=item.role;$('userEmail').focus();
+      };
+      action.append(button);
+    }
+    target.replaceChildren(wrap);
+}
+function loadMappingDirectoryControls(){
+    if(!$('mappingUserDirectory'))return;
+    try{mappingUserDirectory=readMappingDirectory(localStorage,currentAccess.email);mappingRosterSaved=mappingUserDirectory.length>0;}catch{mappingUserDirectory=[];}
+    $('pickRosterMapping').onclick=()=> $('salesMappingFile').click();
+    $('clearRosterMapping').onclick=()=>{
+      mappingUserDirectory=[];mappingRosterLimit=20;
+      try{writeMappingDirectory(localStorage,currentAccess.email,[]);}catch{}
+      renderMappingDirectory();
+    };
+    $('mappingRosterSearch').oninput=()=>{mappingRosterLimit=20;renderMappingDirectory();};
+    $('mappingRosterMore').onclick=()=>{mappingRosterLimit+=20;renderMappingDirectory();};
+    renderMappingDirectory();
+}
+function acceptMappingDirectory(rows){
+    mappingUserDirectory=rows;mappingRosterLimit=20;
+    try{mappingRosterSaved=writeMappingDirectory(localStorage,currentAccess.email,rows);}catch{mappingRosterSaved=false;}
+    renderMappingDirectory();
+}
+
 function resetUserForm(){
     if(!$(`userForm`)) return;
     $(`userId`).value=``;
@@ -693,7 +754,7 @@ function renderUsersTable(){
 
 async function refreshAdminUsers(){
     adminUsers=await listUserConfigs();
-    renderUsersTable();
+    renderUsersTable();renderMappingDirectory();
 }
 
 function editAdminUser(id){
@@ -830,7 +891,8 @@ function wireSalesImportControls(){
                 const mapping=readSalesMapping(book);
                 if(!mapping.supervisors.size)throw new Error('ملف الربط بحاجة لورقة Supervisors فيها أسماء المندوبين والمشرفين.');
                 externalMapping=mapping;
-                status.textContent='تم تحميل ربط '+mapping.supervisors.size.toLocaleString('en-US')+' مندوب.';
+                if(!mapping.directoryError)acceptMappingDirectory(mapping.directory);
+                status.textContent='تم تحميل ربط '+mapping.supervisors.size.toLocaleString('en-US')+' مندوب.'+(mapping.directoryError?' قائمة الحسابات ما تحدثت: '+mapping.directoryError:'');
             }
             await parseSelectedSales();
         }catch(error){showBanner(error.message||'تعذرت قراءة ملف الربط.','error');}
@@ -844,6 +906,7 @@ async function initAdmin(){
     $(`adminFirebaseNote`)?.classList.remove(`hidden`);
     document.querySelectorAll(`[data-logout]`).forEach(button=>button.onclick=async event=>{event.preventDefault();await logoutReturns();location.replace(`login.html`);});
     await initUserManagement();
+    loadMappingDirectoryControls();
     function handleTemplateDownload() {
         if (typeof XLSX === 'undefined') return showBanner('مكتبة Excel ما تحمّلت. حدث الصفحة وجرب كمان مرة.', 'error');
         downloadTemplate();
