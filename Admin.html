@@ -71,8 +71,8 @@
 
 <section id="returns-import" class="card">
     <div class="title-row"><div><span class="returns-step" aria-hidden="true">02</span><span class="returns-kicker">الاستيراد</span><h2>رفع المبيعات التاريخية</h2><p>اختار ملف XLSX، راجع المعاينة، وبعدها اعتمد الرفع. الملف نفسه ما بينحسب مرتين.</p></div></div>
-    <div class="title-row"><div><h3>ملف الربط</h3><p>اختار ملف الربط أولا. ورقة Supervisors تربط المندوب بالمشرف. اسم الصنف وحده كاف في ملف المبيعات.</p></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
-    <div class="field"><label for="salesMappingFile">ملف الربط XLSX</label><input id="salesMappingFile" type="file" accept=".xlsx"><p id="salesMappingStatus" aria-live="polite"></p></div>
+    <div class="title-row"><div><h3>ملف الربط</h3><p>اعتمد ملف الربط مرة واحدة على مستوى النظام. ورقة Supervisors تربط المندوب بالمشرف. اسم الصنف وحده كاف في ملف المبيعات.</p></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
+    <div class="field"><label for="salesMappingFile">اختيار ملف الربط XLSX لأول مرة أو للاستبدال</label><input id="salesMappingFile" type="file" accept=".xlsx"><p id="salesMappingStatus" aria-live="polite">عم نتحقق من ملف الربط المعتمد...</p><div class="actions"><button type="button" id="saveSalesMapping" class="btn primary" disabled>اعتماد الربط</button><button type="button" id="discardSalesMapping" class="btn secondary hidden">إلغاء الاختيار</button></div></div>
     <div class="field"><label for="salesFile">ملف المبيعات</label><input type="file" id="salesFile" accept=".xlsx"></div>
     <div id="preview" aria-live="polite"></div>
     <div class="actions"><button type="button" id="commitSales" class="btn primary" disabled>اعتماد الرفع</button><button type="button" id="cancelUpload" class="btn secondary" disabled>إيقاف مؤقت</button></div>
@@ -80,6 +80,6 @@
 </section>
 <section id="returns-history" class="card"><span class="returns-step" aria-hidden="true">03</span><span class="returns-kicker">النشاط</span><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
 </main>
-<script type="module" src="app.js?v=admin-mapping-roster-1"></script>
+<script type="module" src="app.js?v=admin-shared-mapping-1"></script>
 </body>
 </html>

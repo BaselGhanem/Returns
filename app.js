@@ -1,5 +1,6 @@
 import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
-import { db, collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
+import {decodeSalesMapping, encodeSalesMapping, saveSalesMapping} from './shared-sales-mapping.mjs';
+import { db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
 import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
@@ -611,7 +612,7 @@ function downloadMappingTemplate() {
     XLSX.writeFile(book,'Returns_Sales_Mapping.xlsx');
 }
 function readSalesMapping(book) {
-    const result={supervisors:new Map(),directory:[]};
+    const result={supervisors:new Map(),directory:[],pairs:[]};
     const lookups=[['Supervisors','اسم المندوب','اسم المشرف','supervisors']];
     for(const [name,left,right,key] of lookups){
         const sheet=book.Sheets[name];if(!sheet)continue;
@@ -621,6 +622,7 @@ function readSalesMapping(book) {
             if(!id||!value)throw new Error(`ورقة ${name}، السطر ${i+2}: في اسم أو قيمة ربط ناقصة.`);
             const known=result[key].get(id);
             if(known&&known!==value)throw new Error(`ورقة ${name}، السطر ${i+2}: الاسم مربوط بقيمتين مختلفتين.`);
+            if(!result[key].has(id))result.pairs.push([text(row[left]),value]);
             result[key].set(id,value);
         });
         try{result.directory=mappingDirectory(entries);}catch(error){result.directoryError=error.message;}
@@ -665,17 +667,17 @@ async function loadUploadLogs(){const snap=await getDocs(query(collection(db,IMP
 let adminUsers = [];
 
 
-let mappingUserDirectory=[],mappingRosterLimit=20,mappingRosterSaved=false;
+let mappingUserDirectory=[],mappingRosterLimit=20,mappingRosterSaved=false,mappingRosterCentral=false;
 function renderMappingDirectory(){
     const target=$('mappingRosterRows'),summary=$('mappingRosterSummary');
     if(!target||!summary)return;
     const show=mappingUserDirectory.length>0;
     $('mappingRosterFilters').classList.toggle('hidden',!show);
-    $('clearRosterMapping').classList.toggle('hidden',!show);
+    $('clearRosterMapping').classList.toggle('hidden',!show||mappingRosterCentral);
     if(!show){target.replaceChildren();$('mappingRosterMore').classList.add('hidden');summary.textContent='اختار ملف الربط حتى تظهر الأسماء هنا. ما بينعمل أي حساب تلقائيا.';return;}
     const matches=matchMappingUsers(mappingUserDirectory,adminUsers);
     const counts=matches.reduce((acc,row)=>{acc[row.role]++;return acc;},{representative:0,supervisor:0});
-    summary.textContent=counts.representative+' مندوب | '+counts.supervisor+' مشرف. '+(mappingRosterSaved?'القائمة محفوظة في هذا المتصفح فقط.':'القائمة مؤقتة بهاي الصفحة.')+' صلاحية الدخول من حساب Google المسجل.';
+    summary.textContent=counts.representative+' مندوب | '+counts.supervisor+' مشرف. '+(mappingRosterCentral?'الأسماء من ملف الربط المعتمد في النظام.':mappingRosterSaved?'قائمة الأسماء مخزنة في هذا المتصفح.':'القائمة مؤقتة بهاي الصفحة.')+' صلاحية الدخول من حساب Google المسجل.';
     const query=normalize($('mappingRosterSearch').value);
     const filtered=matches.filter(item=>!query||normalize(item.name).includes(query));
     const visible=filtered.slice(0,mappingRosterLimit);
@@ -716,9 +718,9 @@ function loadMappingDirectoryControls(){
     $('mappingRosterMore').onclick=()=>{mappingRosterLimit+=20;renderMappingDirectory();};
     renderMappingDirectory();
 }
-function acceptMappingDirectory(rows){
-    mappingUserDirectory=rows;mappingRosterLimit=20;
-    try{mappingRosterSaved=writeMappingDirectory(localStorage,currentAccess.email,rows);}catch{mappingRosterSaved=false;}
+function acceptMappingDirectory(rows,central=false,temporary=false){
+    mappingUserDirectory=rows;mappingRosterCentral=central;mappingRosterLimit=20;
+    try{mappingRosterSaved=!temporary&&writeMappingDirectory(localStorage,currentAccess.email,rows);}catch{mappingRosterSaved=false;}
     renderMappingDirectory();
 }
 
@@ -856,48 +858,96 @@ async function rebuildAllocationLedger(){
     finally{button.disabled=false;}
 }
 
-function wireSalesImportControls(){
-    const mappingInput=$('salesMappingFile'), salesInput=$('salesFile'), status=$('salesMappingStatus');
+async function wireSalesImportControls(){
+    const mappingInput=$('salesMappingFile'), salesInput=$('salesFile'), status=$('salesMappingStatus'), save=$('saveSalesMapping');
+    const fileRef=doc(db,'returns_settings','sales_mapping');
+    let approved=null, candidate=null, readable=false, working=false;
     const resetPreview=()=>{
         uploadRows=[]; uploadMeta=null; $('preview').replaceChildren();
         $('commitSales').disabled=true; $('uploadProgress').classList.add('hidden');
     };
-    const busy=(locked)=>{ mappingInput.disabled=locked; salesInput.disabled=locked; };
+    const busy=locked=>{
+        working=locked;mappingInput.disabled=locked;salesInput.disabled=locked;
+        save.disabled=locked||!candidate||!readable||uploadInProgress;
+    };
+    const activeMapping=()=>{
+        externalMapping=candidate||approved||{supervisors:new Map()};
+        if(candidate&&!candidate.directoryError)acceptMappingDirectory(candidate.directory,false,true);
+        else if(approved)acceptMappingDirectory(approved.directory,true);
+        else if($('mappingUserDirectory'))loadMappingDirectoryControls();
+    };
+    const paint=()=>{
+        const before=approved?'الربط المعتمد بالنظام: '+approved.supervisors.size+' مندوب • نسخة '+approved.revision+'.':'ما في ملف ربط معتمد على مستوى النظام.';
+        const file=candidate?' الملف المختار جاهز. اضغط «اعتماد الربط» حتى يستخدمه باقي الأدمن.':'';
+        status.textContent=readable?before+file:(candidate?'الملف متاح لهالجلسة فقط. التخزين المركزي غير متاح حاليا.':'التخزين المركزي للربط غير متاح حاليا. ما تم تحميل نسخة من النظام.');
+    };
     const parseSelectedSales=async()=>{
         const file=salesInput.files?.[0]; if(!file)return;
         if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف مبيعات XLSX.');
         await parseSales(file);
     };
     $('downloadMappingTemplate').onclick=()=>{
-        if(typeof XLSX==='undefined')return showBanner('مكتبة Excel ما تحمّلت. حدّث الصفحة وجرب مرة تانية.','error');
-        try { downloadMappingTemplate(); }
-        catch(error){showBanner(error.message||'تعذر تنزيل قالب الربط.','error');}
+        if(typeof XLSX==='undefined')return showBanner('مكتبة Excel ما تحمّلت. حدث الصفحة وجرب مرة تانية.','error');
+        try {downloadMappingTemplate();}catch(error){showBanner(error.message||'تعذر تنزيل قالب الربط.','error');}
     };
     salesInput.onchange=async()=>{
-        resetPreview(); busy(true);
-        try { await parseSelectedSales(); }
-        catch(error){showBanner(error.message||'تعذرت قراءة ملف المبيعات.','error');}
+        resetPreview();busy(true);
+        try{
+          if(candidate&&readable)throw Error('اعتمد ملف الربط المختار قبل معاينة المبيعات، أو اضغط إلغاء الاختيار.');
+          await parseSelectedSales();
+        }catch(error){showBanner(error.message||'تعذرت قراءة ملف المبيعات.','error');}
         finally{busy(false);}
     };
     mappingInput.onchange=async()=>{
-        resetPreview(); busy(true);
-        externalMapping={supervisors:new Map()};
-        status.textContent='';
+        busy(true);
         try{
-            const file=mappingInput.files?.[0];
-            if(file){
-                if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف ربط XLSX.');
-                const book=XLSX.read(await file.arrayBuffer(),{type:'array'});
-                const mapping=readSalesMapping(book);
-                if(!mapping.supervisors.size)throw new Error('ملف الربط بحاجة لورقة Supervisors فيها أسماء المندوبين والمشرفين.');
-                externalMapping=mapping;
-                if(!mapping.directoryError)acceptMappingDirectory(mapping.directory);
-                status.textContent='تم تحميل ربط '+mapping.supervisors.size.toLocaleString('en-US')+' مندوب.'+(mapping.directoryError?' قائمة الحسابات ما تحدثت: '+mapping.directoryError:'');
-            }
-            await parseSelectedSales();
+            const file=mappingInput.files?.[0];if(!file)return;
+            if(!/\.xlsx$/i.test(file.name))throw Error('اختر ملف ربط XLSX.');
+            const book=XLSX.read(await file.arrayBuffer(),{type:'array'}), next=readSalesMapping(book);
+            if(!next.supervisors.size)throw Error('ملف الربط بحاجة لورقة Supervisors فيها أسماء المندوبين والمشرفين.');
+            encodeSalesMapping(next.pairs);
+            if(next.directoryError)throw Error(next.directoryError);
+            candidate=next;resetPreview();
+            activeMapping();paint();
+            $('discardSalesMapping').classList.remove('hidden');
+            if(!readable)await parseSelectedSales();
         }catch(error){showBanner(error.message||'تعذرت قراءة ملف الربط.','error');}
         finally{busy(false);}
     };
+    $('discardSalesMapping').onclick=async()=>{
+        if(working||uploadInProgress)return;
+        busy(true);candidate=null;mappingInput.value='';resetPreview();activeMapping();paint();
+        $('discardSalesMapping').classList.add('hidden');
+        try{await parseSelectedSales();}catch(error){showBanner(error.message||'تعذرت قراءة المبيعات.','error');}
+        finally{busy(false);}
+    };
+    save.onclick=async()=>{
+        if(working||uploadInProgress||!candidate||!readable)return;
+        if(approved&&!confirm('اعتماد الملف الجديد بدل ملف الربط الحالي لكل الأدمن؟ المبيعات المرفوعة سابقا ما رح تتغير.'))return;
+        busy(true);
+        try{
+          const store={update:fn=>runTransaction(db,async tx=>{
+            const snap=await tx.get(fileRef), payload=fn(snap.exists()?snap.data():null);
+            tx.set(fileRef,{...payload,updatedAt:serverTimestamp(),updatedBy:currentAccess.email});
+            return payload;
+          })};
+          const result=await saveSalesMapping({store,pairs:candidate.pairs,expectedRevision:approved?.revision??0});
+          approved=decodeSalesMapping(result);candidate=null;mappingInput.value='';activeMapping();resetPreview();
+          $('discardSalesMapping').classList.add('hidden');
+          paint();
+          showBanner('تم اعتماد ملف الربط على مستوى النظام. ما في داعي ترفعه مرة ثانية.','success');
+          await parseSelectedSales();
+        }catch(error){showBanner(error.message||'تعذر حفظ ملف الربط. ما تم تغيير الملف المعتمد.','error');}
+        finally{busy(false);}
+    };
+    busy(true);
+    try{
+        const snap=await getDocFromServer(fileRef);
+        if(snap.exists())approved=decodeSalesMapping(snap.data());
+        readable=true;activeMapping();
+    }catch(error){
+        if(error.code!=='permission-denied')showBanner('تعذر تحميل الربط المعتمد من الخادم.','error');
+    }finally{paint();busy(false);}
 }
 
 async function initAdmin(){
@@ -916,7 +966,7 @@ async function initAdmin(){
     if(typeof XLSX===`undefined`)showBanner(`مكتبة Excel غير محملة؛ إدارة المستخدمين تعمل لكن رفع Excel غير متاح حالياً.`,`error`);
     else{
         $(`downloadTemplate`).onclick=downloadTemplate;
-        wireSalesImportControls();
+        await wireSalesImportControls();
         $(`commitSales`).onclick=commitSales;
         $(`cancelUpload`).onclick=()=>{uploadCancelled=true;$(`cancelUpload`).disabled=true;$(`uploadProgressLabel`).textContent=`سيتم الإيقاف بعد اكتمال الـDocument الحالي...`;};
         window.addEventListener(`beforeunload`,event=>{if(uploadInProgress){event.preventDefault();event.returnValue=``;}});
