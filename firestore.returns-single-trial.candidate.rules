@@ -128,9 +128,10 @@ service cloud.firestore {
         && request.resource.data.productKey is string && request.resource.data.productKey.size() > 0 && request.resource.data.productKey.size() <= 200
         && request.resource.data.batch is string && request.resource.data.batch.size() > 0 && request.resource.data.batch.size() <= 200
         && request.resource.data.createdAt == request.time;
-      allow get: if admin() || (verifiedGoogle() && sparkSigned(sparkActor()) && sparkActor().role in ['finance','returns_manager']
-        && id == launch().requestId && resource.data.pharmacyId == launch().pharmacyId && resource.data.balanceId == launch().balanceId
-        && get(sparkClaimPath(id)).data.status == 'approved_for_export');
+      allow get: if admin() || (verifiedGoogle() && id == launch().requestId
+        && resource.data.pharmacyId == launch().pharmacyId && resource.data.balanceId == launch().balanceId
+        && sparkActor().role in ['returns_manager','supervisor','market_manager','finance']
+        && sparkMaySeeClaim(sparkActor(),get(sparkClaimPath(id)).data));
     }
     match /returns_workflow_control/{id} {
       allow get: if id == 'single_trial' && (admin() || (verifiedGoogle() && sparkSigned(sparkActor())));
