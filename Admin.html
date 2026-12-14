@@ -9,14 +9,18 @@
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=20260922_p1_v6">
-</head>
+<link rel="stylesheet" href="returns-workspace.css?v=1"></head>
 <body data-page="admin">
-<div class="shell">
+<main class="shell returns-workspace">
     <header class="topbar">
-        <div class="brand"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="Dar Al Dawaa"><div><h1>إدارة نظام المرتجعات</h1><p>إدارة الدخول بحساب Google</p></div></div>
-        <div class="actions"><a class="btn secondary" href="login.html" data-logout><i class="ph ph-sign-out"></i> تسجيل الخروج</a><button id="downloadTemplate" class="btn secondary"><i class="ph ph-download-simple"></i> تنزيل Template</button></div>
+        <div class="brand"><span class="returns-brand-logo"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="دار الدواء"></span><div><span class="returns-eyebrow">RETURNS / ADMIN</span><h1>مركز إدارة المرتجعات</h1><p>الحسابات، المبيعات التاريخية وسجل الرفع</p></div></div>
+        <div class="actions"><a class="btn secondary" href="login.html" data-logout><i class="ph ph-sign-out"></i> تسجيل الخروج</a><button id="downloadTemplate" class="btn secondary"><i class="ph ph-download-simple"></i> تنزيل قالب Excel</button></div>
     </header>
-    <div id="banner" class="banner"></div>
+    <nav class="returns-jump" aria-label="أقسام الإدارة">
+<a href="#userManagementCard"><b>01</b><span>الحسابات والصلاحيات<small>إضافة، تعديل أو تعطيل الحسابات</small></span></a>
+<a href="#returns-import"><b>02</b><span>المبيعات التاريخية<small>تنزيل القوالب ومراجعة الرفع</small></span></a>
+<a href="#returns-history"><b>03</b><span>سجل الرفع<small>متابعة الملفات والدفعات</small></span></a>
+</nav><div id="banner" class="banner" aria-live="polite"></div>
 
     <section id="adminFirebaseNote" class="card admin-system-note hidden">
         <div class="title-row"><div><h2>حدود النظام</h2>
@@ -34,7 +38,7 @@
     </section>
 
     <section id="userManagementCard" class="card user-management-card">
-        <div class="title-row"><div><h2>إدارة حسابات Google</h2><p>أي تعديل هنا يصبح معتمداً مباشرة في شاشة الدخول. تعطيل المستخدم يمنع دخوله بدون حذف بياناته السابقة.</p></div></div>
+        <div class="title-row"><div><span class="returns-step" aria-hidden="true">01</span><span class="returns-kicker">الوصول والصلاحيات</span><h2>إدارة حسابات Google</h2><p>أي تعديل هنا يصبح معتمداً مباشرة في شاشة الدخول. تعطيل المستخدم يمنع دخوله بدون حذف بياناته السابقة.</p></div></div>
         <form id="userForm" class="user-form-panel" autocomplete="off">
             <input id="userId" type="hidden">
             <div class="title-row user-form-title-row"><div><h3 id="userFormTitle">إضافة مستخدم</h3><p id="userEmailHint">أضف بريد حساب Google.</p></div></div>
@@ -49,7 +53,7 @@
         <div id="usersList" class="users-list"><div class="empty">جاري تحميل المستخدمين...</div></div>
     </section>
 
-    <section class="card" aria-labelledby="salesTemplateTitle">
+    <section class="card returns-template" aria-labelledby="salesTemplateTitle">
         <div class="title-row"><div><h2 id="salesTemplateTitle">قالب المبيعات التاريخية</h2>
         <p>عبي بياناتك في ورقة Sales. ورقة Example فيها سطر وهمي للتوضيح، ما تنسخه على Sales.</p></div>
         <button type="button" id="downloadTemplateCard" class="btn secondary">تنزيل قالب Excel</button></div>
@@ -57,8 +61,8 @@
         <p class="muted">الرفع متاح للـAdmin فقط. دورة المرتجعات غير مفعلة بعد.</p>
     </section>
 
-<section class="card">
-    <div class="title-row"><div><h2>رفع المبيعات التاريخية</h2><p>اختار ملف XLSX، راجع المعاينة، وبعدها اعتمد الرفع. الملف نفسه ما بينحسب مرتين.</p></div></div>
+<section id="returns-import" class="card">
+    <div class="title-row"><div><span class="returns-step" aria-hidden="true">02</span><span class="returns-kicker">الاستيراد</span><h2>رفع المبيعات التاريخية</h2><p>اختار ملف XLSX، راجع المعاينة، وبعدها اعتمد الرفع. الملف نفسه ما بينحسب مرتين.</p></div></div>
     <div class="title-row"><div><h3>ملف الربط</h3><p>اختار ملف الربط أولا. ورقة Supervisors تربط المندوب بالمشرف. اسم الصنف وحده كاف في ملف المبيعات.</p></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
     <div class="field"><label for="salesMappingFile">ملف الربط XLSX</label><input id="salesMappingFile" type="file" accept=".xlsx"><p id="salesMappingStatus" aria-live="polite"></p></div>
     <div class="field"><label for="salesFile">ملف المبيعات</label><input type="file" id="salesFile" accept=".xlsx"></div>
@@ -66,8 +70,8 @@
     <div class="actions"><button type="button" id="commitSales" class="btn primary" disabled>اعتماد الرفع</button><button type="button" id="cancelUpload" class="btn secondary" disabled>إيقاف مؤقت</button></div>
     <div id="uploadProgress" class="hidden"><div id="uploadProgressLabel" aria-live="polite"></div><div id="uploadProgressCount"></div><div class="upload-progress-track"><div id="uploadProgressBar" class="upload-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div></div></div>
 </section>
-<section class="card"><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
-</div>
+<section id="returns-history" class="card"><span class="returns-step" aria-hidden="true">03</span><span class="returns-kicker">النشاط</span><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
+</main>
 <script type="module" src="app.js?v=admin-sales-progress-1"></script>
 </body>
 </html>
