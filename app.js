@@ -570,7 +570,19 @@ async function initDetail(){const id=text(params.get(`id`));if(!id)return locati
 
 let uploadRows=[],uploadMeta=null,uploadCancelled=false,uploadInProgress=false;
 async function fileHash(file){const digest=await crypto.subtle.digest(`SHA-256`,await file.arrayBuffer());return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,`0`)).join(``);}
-function downloadTemplate(){const sample=[{[`تاريخ البيع`]:`2026-08-01`,[`رقم الفاتورة`]:`INV-10001`,[`اسم المندوب`]:`اجود التلهوني`,[`اسم المشرف`]:`عبدالله الناطور`,[`كود الصيدلية`]:`PH-001`,[`اسم الصيدلية`]:`صيدلية المثال`,[`كود الصنف`]:`P-100`,[`اسم الصنف`]:`Example Product`,[`Batch`]:`B24001`,[`تاريخ الانتهاء`]:`2027-12-31`,[`الكمية المباعة`]:10,[`البونص`]:2,[`سعر الوحدة`]:5.25}];const ws=XLSX.utils.json_to_sheet(sample),wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,`Sales`);XLSX.writeFile(wb,`Returns_Sales_Template.xlsx`);}
+function downloadTemplate() {
+    const columns = ["تاريخ البيع","رقم الفاتورة","اسم المندوب","اسم المشرف","كود الصيدلية","اسم الصيدلية","كود الصنف","اسم الصنف","Batch","تاريخ الانتهاء","الكمية المباعة","البونص","سعر الوحدة"];
+    const example = ['2026-08-01','INV-10001','مندوب تجريبي','مشرف تجريبي','PH-001','صيدلية المثال','P-100','صنف تجريبي','B24001','2027-12-31',10,2,5.25];
+    const book = XLSX.utils.book_new();
+    const widths = columns.map(() => ({wch: 21}));
+    const sales = XLSX.utils.aoa_to_sheet([columns]);
+    const demo = XLSX.utils.aoa_to_sheet([columns,example]);
+    sales['!cols'] = widths;
+    demo['!cols'] = widths;
+    XLSX.utils.book_append_sheet(book,sales,'Sales');
+    XLSX.utils.book_append_sheet(book,demo,'Example');
+    XLSX.writeFile(book,'Returns_Sales_Template.xlsx');
+}
 function buildSalesChunks(rows, fileHashValue) {
     const groups = new Map(); rows.forEach(row => { const group = groups.get(row.repPharmacyKey) || []; group.push(row); groups.set(row.repPharmacyKey, group); });
     const chunks = []; const chunkSize = 160;
@@ -735,6 +747,11 @@ async function initAdmin(){
     $(`adminFirebaseNote`)?.classList.remove(`hidden`);
     document.querySelectorAll(`[data-logout]`).forEach(button=>button.onclick=async event=>{event.preventDefault();await logoutReturns();location.replace(`login.html`);});
     await initUserManagement();
+    const templateButton = document.getElementById('downloadTemplate');
+    if (templateButton) templateButton.onclick = () => {
+        if (typeof XLSX === 'undefined') return showBanner('مكتبة Excel ما تحمّلت. حدث الصفحة وجرب كمان مرة.', 'error');
+        downloadTemplate();
+    };
     // Access pilot: keep the upload and ledger controls disabled until business rules are tested.
     if (document.body.dataset.accessPilot === `true`) return;
     $(`rebuildAllocations`)?.addEventListener(`click`,rebuildAllocationLedger);
