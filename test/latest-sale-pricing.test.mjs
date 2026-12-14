@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {priceLatestFirst} from '../staging/latest-sale-pricing.mjs';
+const k={pharmacyCode:'0001',itemName:'Item Z',batch:'0007'};
+const r=(saleId,saleDate,unitPrice,paid,bonus=0,other={})=>({...k,saleId,saleDate,unitPrice,paid,bonus,...other});
+const sales=[r('old','2022-01-01','2.125',10,3),r('new','2022-09-01','3.25',4,2),r('other','2022-10-01','99',10,0,{batch:'0008'})];
+const a=priceLatestFirst(sales,{...k,paidQty:6,bonusQty:3});
+assert.deepEqual(a.allocations.map(x=>[x.saleId,x.paid,x.bonus]),[['new',4,2],['old',2,1]]);
+assert.equal(a.total,'17.25');
+assert.equal(priceLatestFirst(sales,{...k,paidQty:2,bonusQty:0,used:[{saleId:'new',paid:3,bonus:0}]}).total,'5.375');
+assert.throws(()=>priceLatestFirst([...sales,r('tie','2022-09-01','2.0',3)],{...k,paidQty:2,bonusQty:0}),{code:'same-day-price-order-unavailable'});
+assert.throws(()=>priceLatestFirst(sales,{...k,paidQty:15,bonusQty:0}),{code:'quantity-exceeds-available-split'});
+assert.equal(priceLatestFirst([r('fraction','2022-09-01','0.1',8)],{...k,paidQty:3,bonusQty:0}).total,'0.3');
+console.log('PASS: latest sale first, older fallback, zero bonus charge, previous partial allocation and no guessed same-day price order.');
