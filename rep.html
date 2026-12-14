@@ -1,3 +1,59 @@
 <!doctype html><html lang="ar" dir="rtl"><head>
-<link rel="icon" type="image/svg+xml" href="favicon.svg"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدخال المرتجعات</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet"><script src="https://unpkg.com/@phosphor-icons/web"></script><link rel="stylesheet" href="styles.css?v=20260922_p1_v6"></head><body data-page="rep"><div class="shell"><header class="topbar"><div class="brand"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="Dar Al Dawaa"><div><h1>نظام المرتجعات</h1><p id="pageIdentity">تحميل بيانات المندوب...</p></div></div><div class="actions"><a class="btn secondary" href="login.html" data-logout><i class="ph ph-sign-out"></i> تغيير المستخدم</a></div></header><div id="banner" class="banner"></div><section class="card"><div class="tabs"><button class="tab active" data-tab="new">مرتجع جديد</button><button class="tab" data-tab="history">مرتجعاتي</button></div></section><section id="newPanel" class="card"><div class="title-row"><div><h2>إدخال مرتجع جديد</h2><p>اختر الصيدلية ثم الصنف والـBatch من المبيعات التاريخية الفعلية المرفوعة لنظام المرتجعات. نظام الطلبيات ليس مصدرًا لهذه البيانات.</p></div><button id="addLine" class="btn secondary"><i class="ph ph-plus-circle"></i> إضافة صنف</button></div><div class="grid"><div class="field wide"><label>الصيدلية</label><select id="pharmacySelect"><option value="">اختر الصيدلية</option></select></div><div class="field full"><label>نوع المرتجع للسند كاملًا</label><select id="returnType" required><option value="">اختر نوع المرتجع</option><option value="good">بضاعة جيدة</option><option value="expired">Expired</option></select></div></div><div id="returnLines" class="lines"></div><div class="field full" style="margin-top:14px"><label>ملاحظة عامة (اختياري)</label><textarea id="returnNote"></textarea></div><div class="title-row" style="margin-top:16px;margin-bottom:0"><button id="submitReturn" class="btn primary"><i class="ph ph-paper-plane-tilt"></i> إرسال لرئيس قسم الطلبيات</button></div></section><section id="historyPanel" class="card hidden"><div class="title-row"><div><h2>مرتجعاتي</h2><p>يمكن تعديل المرتجع المعاد إليك. المتبقي يحتسب جميع المرتجعات المسحوبة من الفاتورة نفسها.</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الصيدلية</th><th>التفاصيل</th><th>المتبقي بعد السحب النهائي</th><th>الحالة</th><th>الملاحظة</th><th>الإجراء</th></tr></thead><tbody id="rowsBody"></tbody></table></div></section></div><script type="module" src="app.js?v=20260922_p1_v6"></script></body></html>
-
+<link rel="icon" type="image/svg+xml" href="favicon.svg"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدخال المرتجعات</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet"><script src="https://unpkg.com/@phosphor-icons/web"></script><link rel="stylesheet" href="styles.css?v=20260922_p1_v6"><link rel="stylesheet" href="rep.css?v=workspace-1"></head>
+<body data-page="rep" class="rep-workspace">
+<div class="shell rep-shell">
+  <header class="rep-top">
+    <div class="rep-brand">
+      <span class="rep-logo"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="Dar Al Dawa"></span>
+      <div><h1>نظام المرتجعات</h1><p id="pageIdentity">تحميل بيانات المندوب...</p></div>
+    </div>
+    <a class="btn rep-profile" href="login.html" data-logout><i class="ph ph-sign-out" aria-hidden="true"></i> تغيير الحساب</a>
+  </header>
+  <main class="rep-main">
+    <nav class="tabs rep-tabs" aria-label="صفحات المندوب">
+      <button type="button" class="tab active" data-tab="new"><i class="ph ph-plus-circle" aria-hidden="true"></i> مرتجع جديد</button>
+      <button type="button" class="tab" data-tab="history"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> مرتجعاتي</button>
+    </nav>
+    <div id="banner" class="banner" role="status" aria-live="polite"></div>
+    <section id="newPanel" class="rep-layout">
+      <article class="rep-form">
+        <div class="rep-form-head"><p class="rep-kicker">طلب جديد</p><h2>إدخال مرتجع</h2><p>ابدأ بالصيدلية، وبعدها ضيف الأصناف والباتشات.</p></div>
+        <section class="rep-section">
+          <div class="rep-section-title"><span aria-hidden="true">01</span><h3>بيانات الطلب</h3></div>
+          <div class="rep-fields">
+            <div class="field"><label for="pharmacySelect">الصيدلية</label><select id="pharmacySelect"><option value="">اختر الصيدلية</option></select></div>
+            <div class="field"><label for="returnType">نوع المرتجع</label><select id="returnType" required><option value="">اختر نوع المرتجع</option><option value="good">بضاعة جيدة</option><option value="expired">منتهي الصلاحية</option></select></div>
+          </div>
+        </section>
+        <section class="rep-section">
+          <div class="rep-section-bar">
+            <div class="rep-section-title"><span aria-hidden="true">02</span><h3>الأصناف والباتشات</h3></div>
+            <button type="button" id="addLine" class="btn secondary"><i class="ph ph-plus" aria-hidden="true"></i> إضافة صنف</button>
+          </div>
+          <div id="returnLines" class="lines"></div>
+        </section>
+        <section class="rep-section">
+          <div class="rep-section-title"><span aria-hidden="true">03</span><h3>مراجعة وإرسال</h3></div>
+          <div class="field"><label for="returnNote">ملاحظة عامة <small>اختياري</small></label><textarea id="returnNote" rows="2" placeholder="اكتب أي ملاحظة عن الطلب"></textarea></div>
+          <footer class="rep-submit-row"><p><i class="ph ph-arrow-left" aria-hidden="true"></i> يروح الطلب لرئيس قسم الطلبيات للمراجعة</p><button type="button" id="submitReturn" class="btn primary"><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> إرسال الطلب</button></footer>
+        </section>
+      </article>
+      <aside class="rep-guide" aria-label="قبل الإرسال">
+        <span class="rep-guide-icon"><i class="ph ph-clipboard-text" aria-hidden="true"></i></span>
+        <h3>قبل الإرسال</h3>
+        <ul>
+          <li>اختار الصيدلية من قائمة حسابك.</li>
+          <li>تأكد إن الباتش هو نفسه الموجود على العبوة.</li>
+          <li>إذا الصنف على باتشين مختلفين، ضيف سطر لكل باتش.</li>
+        </ul>
+        <p>تابع حالة طلبك من تبويب <strong>مرتجعاتي</strong>.</p>
+      </aside>
+    </section>
+    <section id="historyPanel" class="rep-form hidden">
+      <div class="rep-form-head"><p class="rep-kicker">متابعة الطلبات</p><h2>مرتجعاتي</h2><p>تابع حالة طلباتك، وعدل المرتجع إذا رجع إلك للتصحيح.</p></div>
+      <div class="rep-section table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الصيدلية</th><th>التفاصيل</th><th>المتبقي بعد السحب النهائي</th><th>الحالة</th><th>الملاحظة</th><th>الإجراء</th></tr></thead><tbody id="rowsBody"></tbody></table></div>
+    </section>
+  </main>
+</div>
+<script type="module" src="app.js?v=20260922_p1_v6"></script>
+</body></html>
