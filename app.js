@@ -91,7 +91,7 @@ async function assertAllocationLedgerReady() {
     if(!meta.exists()||number(meta.data().schemaVersion)<1)throw new Error(`دفتر الكميات يحتاج مزامنة من Admin قبل متابعة عمليات المرتجعات.`);
     return true;
 }
-function lineKey(row) { return `${normalize(row.invoiceNumber)}__${normalize(row.pharmacyCode)}__${normalize(row.productCode)}__${normalize(row.batch)}__${number(row.unitPrice)}__${isoDate(row.saleDate)}`; }
+function lineKey(row) { return `${normalize(row.invoiceNumber)}__${normalize(row.pharmacyCode)}__${normalize(row.productCode) || `name:${normalize(row.productName)}`}__${normalize(row.batch)}__${number(row.unitPrice)}__${isoDate(row.saleDate)}`; }
 function saleIdentity(row) { return `${lineKey(row)}__${text(row.expiryDate)}`; }
 
 function summarizeAllocations(items = []) {
@@ -605,15 +605,13 @@ function setUploadProgress(completed, total, message) { const panel=$(`uploadPro
 function downloadMappingTemplate() {
     const book=XLSX.utils.book_new();
     const reps=XLSX.utils.aoa_to_sheet([['اسم المندوب','اسم المشرف']]);
-    const products=XLSX.utils.aoa_to_sheet([['اسم الصنف','كود الصنف']]);
-    reps['!cols']=products['!cols']=[{wch:26},{wch:26}];
+    reps['!cols']=[{wch:26},{wch:26}];
     XLSX.utils.book_append_sheet(book,reps,'Supervisors');
-    XLSX.utils.book_append_sheet(book,products,'Products');
     XLSX.writeFile(book,'Returns_Sales_Mapping.xlsx');
 }
 function readSalesMapping(book) {
-    const result={supervisors:new Map(),products:new Map()};
-    const lookups=[['Supervisors','اسم المندوب','اسم المشرف','supervisors'],['Products','اسم الصنف','كود الصنف','products']];
+    const result={supervisors:new Map()};
+    const lookups=[['Supervisors','اسم المندوب','اسم المشرف','supervisors']];
     for(const [name,left,right,key] of lookups){
         const sheet=book.Sheets[name];if(!sheet)continue;
         XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false}).forEach((row,i)=>{
@@ -626,9 +624,9 @@ function readSalesMapping(book) {
     }
     return result;
 }
-let externalMapping={supervisors:new Map(),products:new Map()};
+let externalMapping={supervisors:new Map()};
 function mergedMapping(primary,secondary) {
-    const merged={supervisors:new Map(primary.supervisors),products:new Map(primary.products)};
+    const merged={supervisors:new Map(primary.supervisors)};
     for(const key of Object.keys(merged))for(const [id,value] of secondary[key]){
         const old=merged[key].get(id);
         if(old&&old!==value)throw new Error('بيانات الربط بالملفين فيها تعارض.');
@@ -640,7 +638,7 @@ function importNumber(raw,integer){
     const v=text(raw).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٬/g,',').replace(/٫/g,'.');
     return (integer?/^(?:\d+|\d{1,3}(?:,\d{3})+)$/:/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/).test(v)&&Number.isFinite(Number(v.replace(/,/g,'')));
 }
-async function parseSales(file){const hashValue=await fileHash(file),workbook=XLSX.read(await file.arrayBuffer(),{type:`array`,cellDates:true}),sheet=workbook.Sheets.Sales||workbook.Sheets[workbook.SheetNames[0]],mapping=mergedMapping(externalMapping,readSalesMapping(workbook)),source=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:false}),rawDates=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:true}),errors=[],map=new Map();source.forEach((raw,index)=>{const row={saleDate:isoDate(rawDates[index]?.[`تاريخ البيع`] ?? raw[`تاريخ البيع`]),invoiceNumber:text(raw[`رقم الفاتورة`]),repName:text(raw[`اسم المندوب`]),supervisorName:mapping.supervisors.get(normalize(raw[`اسم المندوب`]))||text(raw[`اسم المشرف`]),pharmacyCode:text(raw[`كود الصيدلية`]),pharmacyName:text(raw[`اسم الصيدلية`]),productCode:mapping.products.get(normalize(raw[`اسم الصنف`]))||text(raw[`كود الصنف`]),productName:text(raw[`اسم الصنف`]),batch:text(raw[`Batch`]||raw[`الباتش`]),expiryDate:isoDate(rawDates[index]?.[`تاريخ الانتهاء`] ?? raw[`تاريخ الانتهاء`]),soldQty:number(raw[`الكمية المباعة`]),bonusQty:number(raw[`البونص`]||raw[`الكمية المجانية`]),unitPrice:number(raw[`سعر الوحدة`])};if(!row.supervisorName||!row.productCode){errors.push(`السطر ${index+2}: الربط ناقص (${!row.supervisorName?'المندوب '+row.repName:''}${!row.supervisorName&&!row.productCode?' / ':''}${!row.productCode?'الصنف '+row.productName:''}).`);return;}if([row.invoiceNumber,row.repName,row.supervisorName,row.pharmacyCode,row.pharmacyName,row.productCode,row.productName,row.batch].some(x=>x.length>200)||!importNumber(raw[`الكمية المباعة`],true)||!importNumber(raw[`سعر الوحدة`],false)||(text(raw[`البونص`]||raw[`الكمية المجانية`])&&!importNumber(raw[`البونص`]||raw[`الكمية المجانية`],true))||!row.saleDate||!row.repName||!row.supervisorName||!row.pharmacyCode||!row.pharmacyName||!row.productCode||!row.productName||!row.batch||!row.expiryDate||row.soldQty<0||row.bonusQty<0||row.soldQty+row.bonusQty<=0||row.unitPrice<0){errors.push(`السطر ${index+2}: بيانات إلزامية ناقصة أو كمية غير صحيحة.`);return;}row.repKey=normalize(row.repName);row.supervisorKey=normalize(row.supervisorName);row.repPharmacyKey=`${row.repKey}__${normalize(row.pharmacyCode)}`;// Sales without invoices keep separate source rows, even when the rest of the values match.
+async function parseSales(file){const hashValue=await fileHash(file),workbook=XLSX.read(await file.arrayBuffer(),{type:`array`,cellDates:true}),sheet=workbook.Sheets.Sales||workbook.Sheets[workbook.SheetNames[0]],mapping=mergedMapping(externalMapping,readSalesMapping(workbook)),source=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:false}),rawDates=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:true}),errors=[],map=new Map();source.forEach((raw,index)=>{const row={saleDate:isoDate(rawDates[index]?.[`تاريخ البيع`] ?? raw[`تاريخ البيع`]),invoiceNumber:text(raw[`رقم الفاتورة`]),repName:text(raw[`اسم المندوب`]),supervisorName:mapping.supervisors.get(normalize(raw[`اسم المندوب`]))||text(raw[`اسم المشرف`]),pharmacyCode:text(raw[`كود الصيدلية`]),pharmacyName:text(raw[`اسم الصيدلية`]),productCode:text(raw[`كود الصنف`]),productName:text(raw[`اسم الصنف`]),batch:text(raw[`Batch`]||raw[`الباتش`]),expiryDate:isoDate(rawDates[index]?.[`تاريخ الانتهاء`] ?? raw[`تاريخ الانتهاء`]),soldQty:number(raw[`الكمية المباعة`]),bonusQty:number(raw[`البونص`]||raw[`الكمية المجانية`]),unitPrice:number(raw[`سعر الوحدة`])};if(!row.supervisorName){errors.push(`السطر ${index+2}: اسم المشرف ناقص للمندوب ${row.repName}.`);return;}if([row.invoiceNumber,row.repName,row.supervisorName,row.pharmacyCode,row.pharmacyName,row.productCode,row.productName,row.batch].some(x=>x.length>200)||!importNumber(raw[`الكمية المباعة`],true)||!importNumber(raw[`سعر الوحدة`],false)||(text(raw[`البونص`]||raw[`الكمية المجانية`])&&!importNumber(raw[`البونص`]||raw[`الكمية المجانية`],true))||!row.saleDate||!row.repName||!row.supervisorName||!row.pharmacyCode||!row.pharmacyName||!row.productName||!row.batch||!row.expiryDate||row.soldQty<0||row.bonusQty<0||row.soldQty+row.bonusQty<=0||row.unitPrice<0){errors.push(`السطر ${index+2}: بيانات إلزامية ناقصة أو كمية غير صحيحة.`);return;}row.repKey=normalize(row.repName);row.supervisorKey=normalize(row.supervisorName);row.repPharmacyKey=`${row.repKey}__${normalize(row.pharmacyCode)}`;// Sales without invoices keep separate source rows, even when the rest of the values match.
 if(!row.invoiceNumber)row.saleId=`sale_row_${hashValue}_${index}`;const key=row.saleId||saleIdentity(row);const current=map.get(key)||{...row,soldQty:0,bonusQty:0};current.soldQty+=row.soldQty;current.bonusQty+=row.bonusQty;map.set(key,current);});uploadRows=[...map.values()];const chunks=buildSalesChunks(uploadRows,hashValue);uploadMeta={name:file.name,size:file.size,hash:hashValue,errors,plannedDocuments:chunks.length,pharmacies:new Set(uploadRows.map(row=>row.repPharmacyKey)).size};const sample=uploadRows.slice(0,8);$(`preview`).innerHTML=`<div class="pills"><span class="pill">سجلات Excel: ${uploadRows.length.toLocaleString(`en-US`)}</span><span class="pill">Firestore Documents: ${chunks.length.toLocaleString(`en-US`)}</span><span class="pill">الصيدليات: ${uploadMeta.pharmacies.toLocaleString(`en-US`)}</span><span class="pill">الأخطاء: ${errors.length}</span></div>${errors.length?`<div class="banner show error">${errors.slice(0,8).map(escapeHtml).join(` — `)}</div>`:``}<div class="table-wrap"><table class="table"><thead><tr>${sample[0]?Object.keys(sample[0]).filter(key=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(key=>`<th>${escapeHtml(key)}</th>`).join(``):`<th>لا توجد بيانات</th>`}</tr></thead><tbody>${sample.map(row=>`<tr>${Object.entries(row).filter(([key])=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(([,value])=>`<td>${escapeHtml(value)}</td>`).join(``)}</tr>`).join(``)}</tbody></table></div>`;$(`commitSales`).disabled=!uploadRows.length||errors.length>0;$(`cancelUpload`).disabled=true;$(`uploadProgress`).classList.add(`hidden`);}
 async function syncPharmacyDirectory(rows) {
     const pharmacies = new Map();
@@ -792,6 +790,49 @@ async function rebuildAllocationLedger(){
     finally{button.disabled=false;}
 }
 
+function wireSalesImportControls(){
+    const mappingInput=$('salesMappingFile'), salesInput=$('salesFile'), status=$('salesMappingStatus');
+    const resetPreview=()=>{
+        uploadRows=[]; uploadMeta=null; $('preview').replaceChildren();
+        $('commitSales').disabled=true; $('uploadProgress').classList.add('hidden');
+    };
+    const busy=(locked)=>{ mappingInput.disabled=locked; salesInput.disabled=locked; };
+    const parseSelectedSales=async()=>{
+        const file=salesInput.files?.[0]; if(!file)return;
+        if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف مبيعات XLSX.');
+        await parseSales(file);
+    };
+    $('downloadMappingTemplate').onclick=()=>{
+        if(typeof XLSX==='undefined')return showBanner('مكتبة Excel ما تحمّلت. حدّث الصفحة وجرب مرة تانية.','error');
+        try { downloadMappingTemplate(); }
+        catch(error){showBanner(error.message||'تعذر تنزيل قالب الربط.','error');}
+    };
+    salesInput.onchange=async()=>{
+        resetPreview(); busy(true);
+        try { await parseSelectedSales(); }
+        catch(error){showBanner(error.message||'تعذرت قراءة ملف المبيعات.','error');}
+        finally{busy(false);}
+    };
+    mappingInput.onchange=async()=>{
+        resetPreview(); busy(true);
+        externalMapping={supervisors:new Map()};
+        status.textContent='';
+        try{
+            const file=mappingInput.files?.[0];
+            if(file){
+                if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف ربط XLSX.');
+                const book=XLSX.read(await file.arrayBuffer(),{type:'array'});
+                const mapping=readSalesMapping(book);
+                if(!mapping.supervisors.size)throw new Error('ملف الربط بحاجة لورقة Supervisors فيها أسماء المندوبين والمشرفين.');
+                externalMapping=mapping;
+                status.textContent='تم تحميل ربط '+mapping.supervisors.size.toLocaleString('en-US')+' مندوب.';
+            }
+            await parseSelectedSales();
+        }catch(error){showBanner(error.message||'تعذرت قراءة ملف الربط.','error');}
+        finally{busy(false);}
+    };
+}
+
 async function initAdmin(){
     currentAccess=await requireReturnsAuth([`admin`]);
     if(!currentAccess){location.replace(`login.html`);return;}
@@ -807,17 +848,7 @@ async function initAdmin(){
     if(typeof XLSX===`undefined`)showBanner(`مكتبة Excel غير محملة؛ إدارة المستخدمين تعمل لكن رفع Excel غير متاح حالياً.`,`error`);
     else{
         $(`downloadTemplate`).onclick=downloadTemplate;
-        $(`salesFile`).onchange=async event=>{
-            const input=event.target, file=input.files[0];
-            uploadRows=[]; uploadMeta=null; $(`preview`).replaceChildren(); $(`commitSales`).disabled=true;
-            if(!file)return;
-            input.disabled=true;
-            try{
-                if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف XLSX.');
-                await parseSales(file);
-            } catch(error){showBanner(error.message||'تعذرت قراءة الملف.','error');}
-            finally{input.disabled=false;}
-        };
+        wireSalesImportControls();
         $(`commitSales`).onclick=commitSales;
         $(`cancelUpload`).onclick=()=>{uploadCancelled=true;$(`cancelUpload`).disabled=true;$(`uploadProgressLabel`).textContent=`سيتم الإيقاف بعد اكتمال الـDocument الحالي...`;};
         window.addEventListener(`beforeunload`,event=>{if(uploadInProgress){event.preventDefault();event.returnValue=``;}});

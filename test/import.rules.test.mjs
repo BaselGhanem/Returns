@@ -9,7 +9,7 @@ const element=id=>{if(!nodeMap.has(id))nodeMap.set(id,{value:'',innerHTML:'',tex
 function auth(uid,email){return env.authenticatedContext(uid,{email,email_verified:true,firebase:{sign_in_provider:'google.com'}}).firestore();}
 const real = file => ({name:'synthetic-returns.xlsx',size:file.length,arrayBuffer:async()=>file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength)});
 const cols=['تاريخ البيع','اسم المندوب','كود الصيدلية','اسم الصيدلية','اسم الصنف','Batch','تاريخ الانتهاء','الكمية المباعة','البونص','سعر الوحدة'];
-function makeRows(rows,header=cols){const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([header,...rows]),'Sales');XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['اسم المندوب','اسم المشرف'],['Rep A','Supervisor A']]),'Supervisors'); XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['اسم الصنف','كود الصنف'],['Demo product','SKU1']]),'Products');return real(XLSX.write(book,{type:'buffer',bookType:'xlsx'}));}
+function makeRows(rows,header=cols,withMapping=false){const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([header,...rows]),'Sales');if(withMapping) XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['اسم المندوب','اسم المشرف'],['Rep A','Supervisor A']]),'Supervisors');return real(XLSX.write(book,{type:'buffer',bookType:'xlsx'}));}
 try {
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(async c=>{
@@ -18,19 +18,35 @@ try {
    await F.setDoc(F.doc(db,'returns_access','rep@example.test'),{role:'representative',active:true,owner:false});
  });
  const db=auth('admin','admin@example.test'),rep=auth('rep','rep@example.test');
- const bindings=({...F,db,XLSX,TextEncoder,crypto,window:{scrollTo(){}},document:{getElementById:element,addEventListener(){}},location:{search:''},URLSearchParams,console});
+ let template;
+ const Workbook={...XLSX,writeFile:(book,name)=>{template={book,name};}};
+ const bindings=({...F,db,XLSX:Workbook,TextEncoder,crypto,window:{scrollTo(){}},document:{getElementById:element,addEventListener(){}},location:{search:''},URLSearchParams,console});
  const source=fs.readFileSync('app.js','utf8').replace(/^import .*;\r?\n/gm,'');
- const run = new Function(...Object.keys(bindings),source+"\nreturn {parseSales,commitSales,isoDate};")(...Object.values(bindings));
+ const run = new Function(...Object.keys(bindings),source+"\nreturn {parseSales,commitSales,isoDate,wireSalesImportControls,getRows:()=>uploadRows};")(...Object.values(bindings));
  const rec=(i,q=10)=>[i%3===0?'01-09-2026':i%3===1?'2026/09/01':new Date('2026-09-01T00:00:00Z'),'Rep A',i===161?'PH2':'PH1','Demo pharmacy','Demo product','B1','2027-12-31',q,0,5.25];
- await run.parseSales(makeRows(Array.from({length:162},(_,i)=>rec(i))));
+ run.wireSalesImportControls();
+ element('downloadMappingTemplate').onclick();
+ assert.equal(template.name,'Returns_Sales_Mapping.xlsx');
+ assert.deepEqual(template.book.SheetNames,['Supervisors']);
+ assert.deepEqual(XLSX.utils.sheet_to_json(template.book.Sheets.Supervisors,{header:1}),[['اسم المندوب','اسم المشرف']]);
+ if(process.env.RETURNS_TEMPLATE_PATH)XLSX.writeFile(template.book,process.env.RETURNS_TEMPLATE_PATH);
+ const mapping=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(mapping,XLSX.utils.aoa_to_sheet([['اسم المندوب','اسم المشرف'],['Rep A','Supervisor A']]),'Supervisors');
+ element('salesFile').files=[makeRows(Array.from({length:162},(_,i)=>rec(i)))];
+ await element('salesFile').onchange();
+ assert.equal(element('commitSales').disabled,true);
+ element('salesMappingFile').files=[real(XLSX.write(mapping,{type:'buffer',bookType:'xlsx'}))];
+ await element('salesMappingFile').onchange();
+ assert.match(element('salesMappingStatus').textContent,/1/);
  assert.equal(element('commitSales').disabled,false);
  await run.commitSales();
  assert.equal(run.isoDate('31-02-2026'),'');
  const legacy=rec(0);legacy.splice(1,0,'000123');const legacyCols=[...cols];legacyCols.splice(1,0,'رقم الفاتورة');
- await run.parseSales(makeRows([legacy],legacyCols));assert.equal(element('commitSales').disabled,false);
+ const legacyOther=[...legacy];legacyOther[5]='Different product';
+ await run.parseSales(makeRows([legacy,legacyOther],legacyCols));assert.equal(element('commitSales').disabled,false);assert.equal(run.getRows().length,2);
  const chunks=await F.getDocs(F.collection(db,'returns_sales_chunks'));
  assert.deepEqual(chunks.docs.map(d=>d.data().records.length).sort((a,b)=>a-b),[1,1,160]);
- assert.ok(chunks.docs.every(d=>d.data().records.every(record=>record.saleDate==='2026-09-01'&&record.productCode==='SKU1'&&record.supervisorName==='Supervisor A')));
+ assert.ok(chunks.docs.every(d=>d.data().records.every(record=>record.saleDate==='2026-09-01'&&record.productCode===''&&record.supervisorName==='Supervisor A')));
  const rows=chunks.docs.flatMap(d=>d.data().records);assert.equal(new Set(rows.map(r=>r.saleId)).size,162);assert.ok(rows.every(r=>r.invoiceNumber===''));
  const imp=await F.getDocs(F.collection(db,'returns_imports'));
  assert.equal(imp.size,1);assert.equal(imp.docs[0].data().status,'completed');
