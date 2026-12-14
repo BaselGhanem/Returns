@@ -379,6 +379,11 @@ async function initRep() {
  try{await loadRepPharmacies();}
  catch(error){if(error.code==='permission-denied'){showClosed();closed=true;}else throw error;}
  if(closed){
+  const intakeLink=$('repIntakeLink');
+  if(intakeLink)getDocFromServer(doc(db,'returns_workflow_control','single_trial')).then(snapshot=>{
+   const gate=snapshot.data();
+   if(auth.currentUser?.uid===access.uid&&gate?.enabled&&gate.actors?.representative===access.uid&&gate.expiresAt?.toMillis?.()>Date.now())intakeLink.classList.remove('hidden');
+  }).catch(()=>{});
   try{
    const server=async (...path)=>{const value=await getDocFromServer(doc(db,...path));return value.exists()?value.data():null;};
    const reader=createScopedReader(()=>server('returns_pilot_control','active'),(gen,id)=>server('returns_pilot_generations',gen,'pharmacies',id));
@@ -395,7 +400,7 @@ async function initRep() {
    auth.onAuthStateChanged(user=>{
     if(user?.uid===access.uid)return;
     pharmacy.replaceChildren(new Option('اختر الصيدلية',''));pharmacy.disabled=true;change.disabled=true;
-    $('repPharmacyChip').textContent='معاينة فقط';$('pageIdentity').textContent='';
+    $('repPharmacyChip').textContent='معاينة فقط';$('pageIdentity').textContent='';intakeLink?.classList.add('hidden');
    });
   }catch{/* no pilot assigned: do not enumerate pharmacies or fall back to broad sales data */}
   return;
