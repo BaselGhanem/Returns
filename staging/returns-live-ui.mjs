@@ -1,3 +1,4 @@
+import {enhanceCombobox} from '../returns-combobox.mjs';
 import {auth,db,doc,getDocFromServer,collection,query,where,limit,orderBy,runTransaction,serverTimestamp,updateDoc} from '../firebase.js';
 import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
 import {requireReturnsAuth,logoutReturns} from '../auth.js';
@@ -76,7 +77,7 @@ async function boot(){
    panel.append(element('p',pharmacy.name+' | '+matched.productName+' | '+matched.batch));
    const qty=field('كمية المرتجع','number',1);qty.min='1';const note=field('ملاحظة اختيارية','textarea');
    const wrap=element('label','نوع المرتجع'), type=element('select');
-   type.add(new Option('بضاعة جيدة','good'));type.add(new Option('منتهي الصلاحية','expired'));wrap.append(type);panel.append(wrap);
+   type.add(new Option('بضاعة جيدة','good'));type.add(new Option('منتهي الصلاحية','expired'));wrap.append(type);panel.append(wrap);enhanceCombobox(type,{label:'نوع المرتجع',placeholder:'ابحث عن نوع المرتجع...'});
    button('حجز وإرسال الطلب التجريبي',async()=>{
     await work.submit({requestId,pharmacyId:b.pharmacyId,returnType:type.value,note:note.value.trim(),selection:[{productKey:matched.productKey,batch:matched.batch,quantity:qty.valueAsNumber}]});
     status.textContent='تم تسجيل طلب الاختبار وحجز كميته. بيضل بانتظار رئيس قسم الطلبيات لحين ربط حسابه. رقم التجربة: '+requestId;

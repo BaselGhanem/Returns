@@ -1,0 +1,16 @@
+.native-combobox-select{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
+.search-combobox{position:relative;z-index:2;width:100%;min-width:0}
+.search-combobox.open{z-index:50}
+.search-combobox .combobox-control{position:relative;min-width:0}
+.search-combobox .combobox-control>input{box-sizing:border-box;width:100%;min-height:47px;padding:10px 12px;padding-inline-end:46px;border:1px solid #bed1d3;border-radius:12px;background:#fff;color:#12344d;font:700 .9rem/1.55 Cairo,Arial,sans-serif;text-align:start}
+.search-combobox .combobox-control>input:focus{outline:2px solid #087d7b;outline-offset:1px}
+.search-combobox .combobox-control>button{position:absolute;inset-inline-end:5px;inset-block-start:50%;transform:translateY(-50%);width:36px;height:36px;display:grid;place-items:center;color:#086b6d;background:#edf7f7;border:none;border-radius:8px;cursor:pointer;padding:0;font:700 1.15rem Arial,sans-serif}
+.search-combobox.open .combobox-control>button{transform:translateY(-50%) rotate(180deg)}
+.search-combobox .combobox-menu{position:absolute;inset-inline:0;inset-block-start:calc(100% + 6px);z-index:80;max-height:280px;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid #d5e5e6;border-radius:12px;background:#fff;box-shadow:0 12px 30px #12344d24}
+.search-combobox .combobox-menu[hidden]{display:none!important}
+.search-combobox.open .combobox-menu:not([hidden]){display:block}
+.search-combobox .combobox-menu .combobox-option{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:8px 10px;text-align:start;line-height:1.5;font:700 .88rem/1.5 Cairo,Arial,sans-serif;color:#12344d;white-space:normal;overflow-wrap:anywhere;border:0;border-radius:8px;background:#fff;cursor:pointer}
+.search-combobox .combobox-menu .combobox-option:hover,.search-combobox .combobox-menu .combobox-option.active,.search-combobox .combobox-menu .combobox-option[aria-selected=true]{background:#e6f5f4;color:#005858}
+.search-combobox .combobox-empty{min-height:0;color:#41636b;padding:12px;display:block;text-align:start;line-height:1.5;font-size:.84rem}
+.search-combobox.disabled .combobox-control input{background:#edf3f4;color:#52676d;cursor:not-allowed}.search-combobox.disabled .combobox-control button{display:none}
+@media(prefers-reduced-motion:reduce){.search-combobox *{animation:none!important;transition:none!important}}
