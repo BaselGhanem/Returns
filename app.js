@@ -1,5 +1,5 @@
 import { db, collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
-import { STAFF_ROLES, ROLE_LABELS, loginWithPin, logoutReturns, requireReturnsAuth, pageForRole, getLoginDirectory, ensureUserDirectorySeeded, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
+import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
 const PHARMACIES = `returns_pharmacies`;
@@ -601,10 +601,11 @@ function resetUserForm(){
     $(`userName`).value=``;
     $(`userRole`).value=`representative`;
     $(`userRole`).disabled=false;
-    $(`userPassword`).value=``;
+    $(`userEmail`).value=``;
+    $(`userEmail`).disabled=false;
     $(`userActive`).checked=true;
     $(`userFormTitle`).textContent=`إضافة مستخدم`;
-    $(`userPasswordHint`).textContent=`كلمة السر مطلوبة للمستخدم الجديد.`;
+    $(`userEmailHint`).textContent=`أضف بريد حساب Google قبل ما يسجل الدخول.`;
     $(`cancelUserEdit`).classList.add(`hidden`);
 }
 
@@ -613,11 +614,11 @@ function userRoleLabel(role){ return ROLE_LABELS[role] || role; }
 function renderUsersTable(){
     const target=$(`usersList`);
     if(!target) return;
-    target.innerHTML=adminUsers.length?`<div class="table-wrap"><table class="table users-table"><thead><tr><th>الاسم</th><th>الدور</th><th>الحالة</th><th>كلمة السر</th><th>الإجراء</th></tr></thead><tbody id="usersBody">${adminUsers.map(user=>`<tr>
+    target.innerHTML=adminUsers.length?`<div class="table-wrap"><table class="table users-table"><thead><tr><th>الاسم</th><th>الدور</th><th>الحالة</th><th>حساب Google</th><th>الإجراء</th></tr></thead><tbody id="usersBody">${adminUsers.map(user=>`<tr>
         <td><strong>${escapeHtml(user.displayName)}</strong></td>
         <td>${escapeHtml(userRoleLabel(user.role))}</td>
         <td><span class="status ${user.active?`approved_for_export`:`returned_to_rep`}">${user.active?`فعال`:`موقوف`}</span></td>
-        <td><span class="password-protected"><i class="ph ph-lock-key"></i> محفوظة كـ Hash</span></td>
+        <td><span class="password-protected"><i class="ph ph-google-logo"></i> ${escapeHtml(user.email)}</span></td>
         <td><div class="row-actions"><button type="button" class="btn secondary compact" data-edit-user="${escapeHtml(user.id)}"><i class="ph ph-pencil-simple"></i> تعديل</button><button type="button" class="btn danger compact" data-delete-user="${escapeHtml(user.id)}"><i class="ph ph-trash"></i> حذف</button></div></td>
     </tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا يوجد مستخدمون.</div>`;
     target.querySelectorAll(`[data-edit-user]`).forEach(button=>button.onclick=()=>editAdminUser(button.dataset.editUser));
@@ -636,10 +637,10 @@ function editAdminUser(id){
     $(`userName`).value=user.displayName;
     $(`userRole`).value=user.role;
     $(`userRole`).disabled=true;
-    $(`userPassword`).value=``;
+    $(`userEmail`).value=``;
     $(`userActive`).checked=user.active!==false;
     $(`userFormTitle`).textContent=`تعديل المستخدم`;
-    $(`userPasswordHint`).textContent=`اترك كلمة السر فارغة للإبقاء عليها كما هي، أو أدخل كلمة جديدة لتغييرها.`;
+    $(`userEmailHint`).textContent=`البريد ثابت. فيك تعدل الدور أو توقف الدخول.`;
     $(`cancelUserEdit`).classList.remove(`hidden`);
     $(`userName`).focus();
     $(`userManagementCard`)?.scrollIntoView({behavior:`smooth`,block:`start`});
@@ -647,12 +648,12 @@ function editAdminUser(id){
 
 async function saveAdminUser(){
     const button=$(`saveUser`);
-    const id=text($(`userId`).value),displayName=text($(`userName`).value),role=text($(`userRole`).value),pin=text($(`userPassword`).value),active=$(`userActive`).checked;
+    const id=text($(`userId`).value),displayName=text($(`userName`).value),role=text($(`userRole`).value),email=text($(`userEmail`).value),active=$(`userActive`).checked;
     if(!displayName)return showBanner(`أدخل اسم المستخدم.`,`error`);
     if(!role)return showBanner(`اختر الدور.`,`error`);
     button.disabled=true;
     try{
-        await saveUserConfig({id,displayName,role,pin,active});
+        await saveUserConfig({id,email,displayName,role,active});
         await refreshAdminUsers();
         resetUserForm();
         showBanner(id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
@@ -673,13 +674,11 @@ async function removeAdminUser(id){
 }
 
 async function initUserManagement(){
-    const seeded=await ensureUserDirectorySeeded();
     $(`userRole`).innerHTML=Object.entries(ROLE_LABELS).map(([key,label])=>`<option value="${key}">${escapeHtml(label)}</option>`).join(``);
     $(`userForm`).addEventListener(`submit`,event=>{event.preventDefault();saveAdminUser();});
     $(`cancelUserEdit`).onclick=resetUserForm;
     resetUserForm();
     await refreshAdminUsers();
-    if(seeded)showBanner(`تم إنشاء دليل المستخدمين في Firebase بنفس كلمات السر الحالية. يمكنك إدارتهم من هنا الآن.`,`success`);
 }
 
 async function checkAllocationLedgerStatus(){
@@ -736,6 +735,8 @@ async function initAdmin(){
     $(`adminFirebaseNote`)?.classList.remove(`hidden`);
     document.querySelectorAll(`[data-logout]`).forEach(button=>button.onclick=async event=>{event.preventDefault();await logoutReturns();location.replace(`login.html`);});
     await initUserManagement();
+    // Access pilot: keep the upload and ledger controls disabled until business rules are tested.
+    if (document.body.dataset.accessPilot === `true`) return;
     $(`rebuildAllocations`)?.addEventListener(`click`,rebuildAllocationLedger);
     await checkAllocationLedgerStatus();
     if(typeof XLSX===`undefined`)showBanner(`مكتبة Excel غير محملة؛ إدارة المستخدمين تعمل لكن رفع Excel غير متاح حالياً.`,`error`);
@@ -749,49 +750,19 @@ async function initAdmin(){
     }
 }
 
-let selectedSupervisor = ``;
-function showLoginPanel(role) {
-    $(`roleStep`).classList.add(`hidden`);
-    $(`repLoginPanel`).classList.toggle(`hidden`, role !== `representative`);
-    $(`supervisorLoginPanel`).classList.toggle(`hidden`, role !== `supervisor`);
-    $(`staffLoginPanel`).classList.toggle(`hidden`, role !== `staff`);
-}
-async function loginRepresentative() {
-    const name=text($(`loginRep`).value),password=text($(`loginRepPassword`).value);
-    if(!name)return showBanner(`اختر اسم المندوب.`,`error`);
-    if(!password)return showBanner(`أدخل كلمة السر.`,`error`);
-    try{await loginWithPin(`representative`,name,password);location.href=`rep.html`;}catch(error){showBanner(error?.code===`auth/invalid-credential`?`اسم المستخدم أو كلمة السر غير صحيحة.`:(error.message||`تعذر تسجيل الدخول.`),`error`);}
-}
-async function loginSupervisor() {
-    const password=text($(`loginSupervisorPassword`).value);
-    if(!selectedSupervisor)return showBanner(`اختر اسم المشرف.`,`error`);
-    if(!password)return showBanner(`أدخل كلمة السر.`,`error`);
-    try{await loginWithPin(`supervisor`,selectedSupervisor,password);location.href=`supervisor.html`;}catch(error){showBanner(error?.code===`auth/invalid-credential`?`اسم المستخدم أو كلمة السر غير صحيحة.`:(error.message||`تعذر تسجيل الدخول.`),`error`);}
-}
-async function loginStaff() {
-    const role=text($(`loginStaffRole`).value),password=text($(`loginStaffPassword`).value);
-    if(!STAFF_ROLES[role])return showBanner(`اختر الجهة.`,`error`);
-    if(!password)return showBanner(`أدخل كلمة السر.`,`error`);
-    try{await loginWithPin(role,role,password);location.href=pageForRole(role);}catch(error){showBanner(error?.code===`auth/invalid-credential`?`بيانات الدخول غير صحيحة.`:(error.message||`تعذر تسجيل الدخول.`),`error`);}
-}
 async function initLogin(){
-    const existing=await requireReturnsAuth([]);
+    const button = $(`googleSignIn`);
+    const existing = await requireReturnsAuth([]);
     if(existing){location.replace(pageForRole(existing.role));return;}
-    document.querySelectorAll(`[data-login-role]`).forEach(button=>button.onclick=()=>showLoginPanel(button.dataset.loginRole));
-    document.querySelectorAll(`.back-roles`).forEach(button=>button.onclick=()=>{$(`roleStep`).classList.remove(`hidden`);$(`repLoginPanel`).classList.add(`hidden`);$(`supervisorLoginPanel`).classList.add(`hidden`);$(`staffLoginPanel`).classList.add(`hidden`);});
-    const loginUsers=await getLoginDirectory();
-    const reps=loginUsers.filter(user=>user.role===`representative`&&user.active!==false);
-    const supervisors=loginUsers.filter(user=>user.role===`supervisor`&&user.active!==false);
-    $(`loginRep`).innerHTML=`<option value="">اختر المندوب</option>${reps.map(user=>`<option value="${escapeHtml(user.displayName)}">${escapeHtml(user.displayName)}</option>`).join(``)}`;
-    $(`supervisorCards`).innerHTML=supervisors.length?supervisors.map(user=>`<button class="person-card" data-supervisor="${escapeHtml(user.displayName)}"><i class="ph ph-user-circle"></i><strong>${escapeHtml(user.displayName)}</strong></button>`).join(``):`<div class="empty">لا يوجد مشرفون فعالون.</div>`;
-    document.querySelectorAll(`[data-supervisor]`).forEach(button=>button.onclick=()=>{selectedSupervisor=button.dataset.supervisor;document.querySelectorAll(`[data-supervisor]`).forEach(card=>card.classList.toggle(`selected`,card===button));$(`supervisorLoginButton`).disabled=false;});
-    const activeStaffRoles=new Set(loginUsers.filter(user=>STAFF_ROLES[user.role]&&user.active!==false).map(user=>user.role));
-    $(`loginStaffRole`).innerHTML=`<option value="">اختر الجهة</option>${Object.entries(STAFF_ROLES).filter(([key])=>activeStaffRoles.has(key)).map(([key,value])=>`<option value="${key}">${escapeHtml(value.label)}</option>`).join(``)}`;
-    $(`repLoginButton`).onclick=loginRepresentative;$(`supervisorLoginButton`).onclick=loginSupervisor;$(`staffLoginButton`).onclick=loginStaff;
-    $(`loginRepPassword`).addEventListener(`keydown`,event=>{if(event.key===`Enter`){event.preventDefault();loginRepresentative();}});
-    $(`loginSupervisorPassword`).addEventListener(`keydown`,event=>{if(event.key===`Enter`){event.preventDefault();loginSupervisor();}});
-    $(`loginStaffPassword`).addEventListener(`keydown`,event=>{if(event.key===`Enter`){event.preventDefault();loginStaff();}});
-    enhanceCombobox($(`loginRep`),{placeholder:`اكتب اسم المندوب...`});enhanceCombobox($(`loginStaffRole`),{placeholder:`اختر الجهة...`});
+    button.onclick=async()=>{
+        button.disabled=true;
+        try{
+            const profile=await loginWithGoogle();
+            location.replace(pageForRole(profile.role));
+        }catch(error){
+            showBanner(error.code===`auth/popup-closed-by-user` ? `تم إغلاق نافذة Google.` : (error.message || `تعذر تسجيل الدخول.`),`error`);
+        }finally{button.disabled=false;}
+    };
 }
 
 document.addEventListener(`DOMContentLoaded`,async()=>{try{if(document.body.dataset.page===`login`)await initLogin();else if(document.body.dataset.page===`rep`)await initRep();else if(document.body.dataset.page===`review`)await initReview();else if(document.body.dataset.page===`detail`)await initDetail();else if(document.body.dataset.page===`admin`)await initAdmin();}catch(error){console.error(error);showBanner(error.message||`حدث خطأ أثناء تحميل الصفحة.`,`error`);}});

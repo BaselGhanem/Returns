@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function admin() {
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/returns_access/$(myEmail()))
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role == 'admin';
+    }
+    function validAccess() {
+      let u = request.resource.data;
+      return u.keys().hasOnly(['displayName','role','active','owner','updatedAt'])
+        && u.keys().hasAll(['displayName','role','active','owner','updatedAt'])
+        && u.displayName is string && u.displayName.size() > 0 && u.displayName.size() <= 120
+        && u.role in ['representative','supervisor','returns_manager','market_manager','finance','reports','admin']
+        && u.active is bool && u.owner == false && u.updatedAt == request.time;
+    }
+    match /returns_access/{email} {
+      allow get: if verifiedGoogle() && (myEmail() == email || admin());
+      allow list: if admin();
+      allow create: if admin() && myEmail() != email && email == email.lower() && validAccess();
+      allow update: if admin() && myEmail() != email && resource.data.owner == false && validAccess();
+      allow delete: if admin() && myEmail() != email && resource.data.owner == false;
+    }
+    // Business records remain closed during the access-only pilot.
+    match /{path=**} { allow read, write: if false; }
+  }
+}

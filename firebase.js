@@ -1,3 +1,4 @@
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
 import {
     initializeFirestore,
@@ -11,6 +12,7 @@ import {
     doc,
     updateDoc,
     getDoc,
+    getDocFromServer,
     onSnapshot,
     orderBy,
     limit,
@@ -22,8 +24,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 
 // Firebase project dedicated ONLY to the Returns system.
-// Firebase Authentication is intentionally not used.
-// Login users are managed from Admin.html in returns_users_config; only salted PBKDF2 hashes are stored, never plaintext passwords.
+// Google Authentication and the Firestore allowlist are required.
 // Historical customer sales used to validate returns are uploaded independently from Admin.html.
 const firebaseConfig = {
     apiKey: "AIzaSyAWVQYXYvAFLSqwBxfqxe4DTnjsOyVqQwk",
@@ -34,13 +35,13 @@ const firebaseConfig = {
     appId: "1:573922926622:web:b8f562e9773219a05e8e0f"
 };
 
-// Deployment guard: archived client PINs are not server authentication.
-throw new Error('Returns is in preview mode. Production Firebase is not initialized.');
 const app = initializeApp(firebaseConfig, `returns-app`);
+const auth = getAuth(app);
 const db = initializeFirestore(app, {});
 
 export {
     app,
+    auth,
     db,
     collection,
     getDocs,
@@ -52,6 +53,7 @@ export {
     doc,
     updateDoc,
     getDoc,
+    getDocFromServer,
     onSnapshot,
     orderBy,
     limit,
