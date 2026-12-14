@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>معاينة فهرس المرتجعات</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="rep.css?v=workspace-1"><link rel="stylesheet" href="rep-pilot.css"></head>
+<body class="rep-workspace"><div class="shell rep-shell">
+<header class="rep-top"><div class="rep-brand"><div><h1>فهرس المرتجعات</h1><p id="pilotIdentity">حساب الاختبار</p></div></div><button type="button" class="btn rep-profile" id="pilotExit">تغيير الحساب</button></header>
+<main class="rep-main pilot-main"><section class="rep-layout" aria-labelledby="pilotHeading">
+<article class="rep-form"><div class="rep-form-head"><p class="rep-kicker">معاينة تجريبية</p><h2 id="pilotHeading">الصيدليات والباتشات</h2><p>الكميات المباعة تاريخيا. هاي مش كميات متاحة للحجز.</p></div>
+<div class="rep-section"><div class="rep-fields"><div class="field"><label for="pilotPharmacy">الصيدلية</label><select id="pilotPharmacy" disabled><option value="">اختار الصيدلية</option></select></div><div class="field"><label for="pilotSearch">بحث باسم الصنف او رقم الباتش</label><input id="pilotSearch" type="search" autocomplete="off" disabled></div></div><p id="pilotStatus" role="status" aria-live="polite">عم نتحقق من حسابك...</p></div>
+<div class="rep-section" id="pilotResults" hidden><h3 id="pilotName"></h3><div class="pilot-scroll"><table><thead><tr><th scope="col">الصنف</th><th scope="col">الباتش</th><th scope="col">الكمية المباعة</th></tr></thead><tbody id="pilotRows"></tbody></table></div><button type="button" class="btn secondary" id="pilotMore" hidden>عرض المزيد</button></div></article>
+<aside class="rep-guide"><h3>شو بتقدر تفحص؟</h3><ul><li>بس الصيدليات اللي تم تخصيصها لحساب الاختبار.</li><li>رقم الباتش والكمية المباعة من بيانات الرفع المعتمدة.</li><li>المعاينة ما بتحجز كميات وما بتنشئ طلبات.</li></ul></aside></section></main>
+</div><script type="module" src="rep-pilot.js"></script></body></html>

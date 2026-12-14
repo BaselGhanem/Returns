@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function admin() {
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/returns_access/$(myEmail()))
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role == 'admin';
+    }
+    function validAccess() {
+      let u = request.resource.data;
+      return u.keys().hasOnly(['displayName','role','active','owner','updatedAt','scopeKey','boundUid'])
+        && u.keys().hasAll(['displayName','role','active','owner','updatedAt'])
+        && u.displayName is string && u.displayName.size() > 0 && u.displayName.size() <= 120
+        && u.role in ['representative','supervisor','returns_manager','market_manager','finance','reports','admin']
+        && u.active is bool && u.owner == false && u.updatedAt == request.time
+        && (u.role in ['representative','supervisor']
+          ? (u.scopeKey is string && u.scopeKey.size() > 0 && u.scopeKey.size() <= 200)
+          : !('scopeKey' in u))
+        && (!('boundUid' in u) || (u.boundUid is string && u.boundUid.size() > 0 && u.boundUid.size() <= 128));
+    }
+    match /returns_access/{email} {
+      allow get: if verifiedGoogle() && (myEmail() == email || admin());
+      allow list: if admin();
+      allow create: if admin() && myEmail() != email && email == email.lower() && validAccess()
+        && !('boundUid' in request.resource.data);
+      allow update: if admin() && myEmail() != email && resource.data.owner == false && validAccess()
+        && request.resource.data.get('boundUid','') == resource.data.get('boundUid','');
+      allow update: if verifiedGoogle() && myEmail() == email && resource.data.active == true
+        && resource.data.role != 'admin'
+        && (!(resource.data.role in ['representative','supervisor']) || 'scopeKey' in resource.data)
+        && !('boundUid' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['boundUid'])
+        && request.resource.data.boundUid == request.auth.uid;
+      allow delete: if admin() && myEmail() != email && resource.data.owner == false;
+    }
+    function validImport(uploadId) {
+      let d = request.resource.data;
+      return d.fileHash is string && d.fileHash.matches('[0-9a-f]{64}')
+        && uploadId == 'upload_' + d.fileHash && d.hashAlgorithm == 'SHA-256'
+        && d.fileName is string && d.fileName.size() <= 255
+        && d.records is int && d.records > 0
+        && d.pharmacies is int && d.pharmacies > 0 && d.pharmacies <= d.records
+        && d.documents is int && d.documents >= d.pharmacies && d.documents <= d.records
+        && d.startedAt is timestamp && d.updatedAt == request.time
+        && d.status in ['uploading','paused','completed']
+        && (d.status != 'completed' || (d.completedDocuments == d.documents && d.completedAt == request.time));
+    }
+    match /returns_imports/{uploadId} {
+      allow get, list: if admin();
+      allow create: if admin() && validImport(uploadId) && request.resource.data.status == 'uploading';
+      allow update: if admin() && resource.data.status != 'completed' && validImport(uploadId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','completedDocuments','completedAt']);
+    }
+    match /returns_sales_chunks/{chunkId} {
+      function validChunk() {
+        let d = request.resource.data;
+        let upload = get(/databases/$(database)/documents/returns_imports/$(d.sourceUploadId)).data;
+        return d.id == chunkId && d.records is list && d.records.size() > 0 && d.records.size() <= 160
+          && d.repPharmacyKey is string && d.repPharmacyKey.size() <= 402
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && upload.status == 'uploading' && upload.fileHash == d.sourceFileHash
+          && d.sourceUploadId == 'upload_' + d.sourceFileHash;
+      }
+      allow get, list: if admin();
+      allow create: if admin() && validChunk();
+    }
+    match /returns_pharmacies/{pharmacyId} {
+      allow get, list: if admin();
+      allow create, update: if admin() && request.resource.data.repPharmacyKey is string
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Return requests and the reservation ledger stay closed.
+
+    // Staging-only pilot. Original price-bearing collections and writes remain unchanged.
+    function pilotPath(genId) {
+      return /databases/$(database)/documents/returns_pilot_generations/$(genId);
+    }
+    function activePilotPath() {
+      return /databases/$(database)/documents/returns_pilot_control/active;
+    }
+    function thisPilot(genId) {
+      let g = get(pilotPath(genId)).data;
+      let actor = get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+      return g.sealed == true && g.email == myEmail() && g.uid == request.auth.uid
+        && actor.active == true && actor.role == 'representative';
+    }
+    function approvedPilot(genId) {
+      return verifiedGoogle() && thisPilot(genId);
+    }
+    match /returns_pilot_control/{id} {
+      allow get: if id == 'active' && (admin() || approvedPilot(resource.data.generation));
+      allow create, update: if id == 'active' && admin()
+        && request.resource.data.keys().hasOnly(['generation','pharmacyIds','updatedAt'])
+        && request.resource.data.generation is string && request.resource.data.generation.matches('[a-f0-9]{64}')
+        && get(pilotPath(request.resource.data.generation)).data.sealed == true
+        && request.resource.data.pharmacyIds == get(pilotPath(request.resource.data.generation)).data.pharmacyIds
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if id == 'active' && admin();
+    }
+    match /returns_pilot_generations/{genId} {
+      allow get: if admin();
+      allow create: if admin() && genId.matches('[a-f0-9]{64}')
+        && request.resource.data.keys().hasOnly(['email','uid','repKey','importIds','pharmacyIds','sealed','createdAt'])
+        && request.resource.data.email is string && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.uid is string && request.resource.data.uid.size() > 0 && request.resource.data.uid.size() <= 128
+        && request.resource.data.repKey is string && request.resource.data.repKey.size() > 0
+        && request.resource.data.importIds is list && request.resource.data.importIds.size() > 0 && request.resource.data.importIds.size() <= 8
+        && request.resource.data.pharmacyIds is list && request.resource.data.pharmacyIds.size() > 0 && request.resource.data.pharmacyIds.size() <= 25
+        && request.resource.data.sealed == false && request.resource.data.createdAt == request.time;
+      allow update: if admin() && resource.data.sealed == false && request.resource.data.sealed == true
+        && request.resource.data.sealedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sealed','sealedAt']);
+      match /pharmacies/{id} {
+        allow get: if admin() || (verifiedGoogle()
+          && get(activePilotPath()).data.generation == genId && thisPilot(genId)
+          && id in get(pilotPath(genId)).data.pharmacyIds);
+        allow create: if admin() && get(pilotPath(genId)).data.sealed == false
+          && id in get(pilotPath(genId)).data.pharmacyIds
+          && id.matches('[a-f0-9]{64}')
+          && request.resource.data.keys().hasOnly(['pharmacyCode','pharmacyName','rowsJson'])
+          && request.resource.data.pharmacyCode is string && request.resource.data.pharmacyCode.size() > 0
+          && request.resource.data.pharmacyName is string && request.resource.data.pharmacyName.size() > 0
+          && request.resource.data.rowsJson is string && request.resource.data.rowsJson.size() <= 180000;
+      }
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.spark-pilot.rules"},"emulators":{"firestore":{"port":8789}}}
