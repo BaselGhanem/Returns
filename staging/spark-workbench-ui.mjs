@@ -110,7 +110,7 @@ export function mountSparkWorkbench(root,api,{XLSX,download}={}){
      });
    }
    if(rep&&row.status==='returned_to_rep')b(controls,'correctPilot','إعادة الإرسال بعد التصحيح',async()=>{
-      await api.correct(request,amounts.map(x=>int(x.value)));showRequest({...row,status:'pending_returns_manager',revision:row.revision+1});
+      await api.correct(request,amounts.map(x=>int(x.value)));showRequest(await api.openRequest(row.id));
       message.textContent='تم حفظ التصحيح وإعادة الإرسال.';
    });
    const moves=allowedMoves(api.role,row.status);
