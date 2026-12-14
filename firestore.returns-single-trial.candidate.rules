@@ -455,6 +455,23 @@ service cloud.firestore {
       }
     }
     // Return requests and the reservation ledger stay closed.
+    // Shared spreadsheet mapping; editable and visible to administrators only.
+    match /returns_settings/{id} {
+      function validMapping(next) {
+        return next.keys().hasOnly(['schemaVersion','pairsJson','count','revision','updatedBy','updatedAt'])
+          && next.schemaVersion == 1
+          && next.pairsJson is string && next.pairsJson.size() >= 5 && next.pairsJson.size() <= 160000
+          && next.count is int && next.count > 0 && next.count <= 3000
+          && next.revision is int && next.revision > 0
+          && next.updatedBy == myEmail() && next.updatedAt == request.time;
+      }
+      allow get: if id == 'sales_mapping' && admin();
+      allow create: if id == 'sales_mapping' && admin() && validMapping(request.resource.data)
+        && request.resource.data.revision == 1;
+      allow update: if id == 'sales_mapping' && admin() && validMapping(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1;
+    }
+
     match /{path=**} { allow read, write: if false; }
   }
 }
