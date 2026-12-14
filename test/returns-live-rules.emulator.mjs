@@ -23,7 +23,7 @@ function draft(db,{id=req,balanceId=balance,quantity=2,returnType='expired',note
  b.set(doc(db,'spark_batch_ledger',balanceId),{reserved:quantity,lastRequest:id,lastSlot:0,lastQuantity:quantity,updatedAt:now()});
  return b.commit();
 }
-test('single trial rules: pause, one atomic request, scoped approvals and price proof',async()=>{
+test('single trial rules: pause, one atomic request, scoped approvals deferred approver binding and price proof',async()=>{
  const rules=await readFile('firestore.returns-single-trial.candidate.rules','utf8');
  const env=await initializeTestEnvironment({projectId:'demo-returns-single-trial',firestore:{rules}});
  try{
@@ -52,7 +52,7 @@ test('single trial rules: pause, one atomic request, scoped approvals and price 
   await seed(['returns_workflow_exports',req],{...exportRow,createdAt:now()});
   await seed(['returns_pilot_seed_receipts',gen],{generation:gen,total:7,verifiedAt:now()});
   await assertFails(setDoc(doc(admin,'spark_finance_prices',otherBalance,'tiers','t1'),{start:0,end:1,prefixMicros:0,unitMicros:999}));
-  const gate={enabled:true,expiresAt:Timestamp.fromMillis(Date.now()+3600000),updatedAt:now(),requestId:req,generation:gen,pharmacyId:pharmacy,balanceId:balance,actors};
+  const gate={enabled:true,expiresAt:Timestamp.fromMillis(Date.now()+3600000),updatedAt:now(),requestId:req,generation:gen,pharmacyId:pharmacy,balanceId:balance,actors:{representative:actors.representative}};
   await assertFails(setDoc(gateRef(repDb),gate));
   await assertSucceeds(setDoc(gateRef(admin),gate));
   await assertFails(getDoc(gateRef(db('stray'))));
@@ -66,6 +66,14 @@ test('single trial rules: pause, one atomic request, scoped approvals and price 
   await assertFails(draft(db('stray')));
   await assertSucceeds(draft(repDb));
   await assertFails(draft(repDb));
+  await assertFails(getDoc(claims(returns)));
+  await assertFails(updateDoc(claims(returns),{status:'pending_supervisor',revision:1,reason:'',updatedAt:now()}));
+  await assertFails(updateDoc(gateRef(repDb),{actors,updatedAt:now()}));
+  await assertFails(updateDoc(gateRef(admin),{actors:{...actors,representative:'stray'},updatedAt:now()}));
+  await assertFails(updateDoc(gateRef(admin),{actors:{...actors,finance:actors.representative},updatedAt:now()}));
+  await assertFails(updateDoc(gateRef(admin),{actors,requestId:another,updatedAt:now()}));
+  await assertSucceeds(updateDoc(gateRef(admin),{actors,updatedAt:now()}));
+  await assertFails(updateDoc(gateRef(admin),{actors:{...actors,finance:'stray'},updatedAt:now()}));
   assert.equal((await getDoc(ledger(repDb))).data().reserved,2);
   const move=(db,status,revision)=>updateDoc(claims(db),{status,revision,reason:'',updatedAt:now()});
   await assertFails(move(market,'pending_finance',1));

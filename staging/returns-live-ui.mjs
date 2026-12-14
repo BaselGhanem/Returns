@@ -79,7 +79,7 @@ async function boot(){
    type.add(new Option('بضاعة جيدة','good'));type.add(new Option('منتهي الصلاحية','expired'));wrap.append(type);panel.append(wrap);
    button('حجز وإرسال الطلب التجريبي',async()=>{
     await work.submit({requestId,pharmacyId:b.pharmacyId,returnType:type.value,note:note.value.trim(),selection:[{productKey:matched.productKey,batch:matched.batch,quantity:qty.valueAsNumber}]});
-    status.textContent='تم إرسال طلب الاختبار. رقم التجربة: '+requestId;
+    status.textContent='تم تسجيل طلب الاختبار وحجز كميته. بيضل بانتظار رئيس قسم الطلبيات لحين ربط حسابه. رقم التجربة: '+requestId;
     panel.replaceChildren();button('تحديث الحالة',load,panel);
    },panel);
    button('عرض طلب الاختبار الموجود',load,panel);

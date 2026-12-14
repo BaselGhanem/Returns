@@ -77,6 +77,25 @@ service cloud.firestore {
     function validLaunchActor(uid) {
       return uid is string && uid.size() > 0 && uid.size() <= 128;
     }
+    function validLaunchActors(actors, repUid) {
+      let values = [actors.get('representative',''), actors.get('returns_manager',''), actors.get('supervisor',''),
+        actors.get('market_manager',''), actors.get('finance','')].removeAll(['']);
+      return actors is map && actors.keys().hasOnly(['representative','returns_manager','supervisor','market_manager','finance'])
+        && validLaunchActor(actors.get('representative','')) && actors.representative == repUid
+        && (!('returns_manager' in actors) || validLaunchActor(actors.returns_manager))
+        && (!('supervisor' in actors) || validLaunchActor(actors.supervisor))
+        && (!('market_manager' in actors) || validLaunchActor(actors.market_manager))
+        && (!('finance' in actors) || validLaunchActor(actors.finance))
+        && values.toSet().size() == values.size();
+    }
+    function admitApprovers(before, after) {
+      return before.enabled == true && after.enabled == true && after.updatedAt == request.time
+        && after.diff(before).affectedKeys().hasOnly(['actors','updatedAt'])
+        && validLaunchActors(after.actors,before.actors.representative)
+        && after.actors.diff(before.actors).removedKeys().size() == 0
+        && after.actors.diff(before.actors).changedKeys().size() == 0
+        && after.actors.diff(before.actors).addedKeys().size() > 0;
+    }
     function validLaunch(d) {
       let pharmacy = get(sparkPharmacyPath(d.pharmacyId)).data;
       let stock = get(sparkStockPath(d.balanceId)).data;
@@ -93,11 +112,7 @@ service cloud.firestore {
         && get(trialExportPath(d.requestId)).data.balanceId == d.balanceId
         && get(trialExportPath(d.requestId)).data.pharmacyId == d.pharmacyId
         && exists(/databases/$(database)/documents/returns_pilot_seed_receipts/$(d.generation))
-        && d.actors.keys().hasOnly(['representative','returns_manager','supervisor','market_manager','finance'])
-        && validLaunchActor(d.actors.representative) && validLaunchActor(d.actors.returns_manager)
-        && validLaunchActor(d.actors.supervisor) && validLaunchActor(d.actors.market_manager)
-        && validLaunchActor(d.actors.finance) && d.actors.representative == g.uid && pharmacy.repUid == g.uid
-        && [d.actors.representative,d.actors.returns_manager,d.actors.supervisor,d.actors.market_manager,d.actors.finance].toSet().size() == 5;
+        && validLaunchActors(d.actors,g.uid) && pharmacy.repUid == g.uid;
     }
     function trialExportPath(id) {
       return /databases/$(database)/documents/returns_workflow_exports/$(id);
@@ -120,9 +135,9 @@ service cloud.firestore {
     match /returns_workflow_control/{id} {
       allow get: if id == 'single_trial' && (admin() || (verifiedGoogle() && sparkSigned(sparkActor())));
       allow create: if id == 'single_trial' && admin() && validLaunch(request.resource.data);
-      allow update: if id == 'single_trial' && admin() && resource.data.enabled == true
-        && request.resource.data.enabled == false && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled','updatedAt']);
+      allow update: if id == 'single_trial' && admin() && (admitApprovers(resource.data,request.resource.data)
+        || (resource.data.enabled == true && request.resource.data.enabled == false && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled','updatedAt'])));
     }
     // Spark candidate: bounded multi-line authorization with no privileged request writer.
     function sparkActor() {
