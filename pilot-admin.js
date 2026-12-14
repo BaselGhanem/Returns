@@ -7,8 +7,41 @@ import {preparePilot,stagePilot} from './staging/spark-pilot-index.mjs';
 const get=id=>document.getElementById(id),status=get('status');
 const controls=['scope','prepare','stage','activate','revoke'].map(get);
 const imports=get('imports'), pharmacy=get('pharmacy');
-const budget=9000; // explicit temporary admin scan cap; uploads, reservations and billing unchanged.
+const budget=9000, retryReserve=240; // explicit temporary admin scan cap; uploads, reservations and billing unchanged.
 const store=createPilotFirestore(db,{doc,collection,where,query,orderBy,documentId,startAfter,limit,getDocsFromServer,getDocFromServer,runTransaction,serverTimestamp});
+function boundedPilotReader(source, onProgress, pause = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const maxPage = 40, maxRetries = 6;
+  let fetched = 0, retries = 0;
+  return {
+    ...source,
+    async readChunks(uploadId, after, size) {
+      const rows = [];
+      let cursor = after;
+      while (rows.length < size) {
+        const count = Math.min(maxPage, size - rows.length);
+        let part;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            part = await source.readChunks(uploadId, cursor, count);
+            break;
+          } catch (error) {
+            const code = String(error?.code || '').split('/').pop();
+            if (!['unavailable', 'deadline-exceeded'].includes(code) || attempt >= 2 || retries >= maxRetries) throw error;
+            retries++;
+            onProgress(fetched, true);
+            await pause(600 * 2 ** attempt);
+          }
+        }
+        rows.push(...part);
+        fetched += part.length;
+        onProgress(fetched, false);
+        if (part.length < count) break;
+        cursor = part.at(-1).id;
+      }
+      return rows;
+    }
+  };
+}
 let context=null, plan=null, ready=false,running=false,authEpoch=0;
 const check=(valid,error)=>{if(!valid)throw new Error(error)};
 function dirty(){plan=null;ready=false;get('checks').hidden=true;get('approve').checked=false;}
@@ -64,11 +97,13 @@ get('scope').onclick=()=>run(async()=>{
 get('prepare').onclick=()=>run(async()=>{
   const epoch=authEpoch, active=context;
   dirty();const ids=readSelection(),p=pharmacy.value,est=displayBudget();
-  check(active&&p&&ids.length>0&&est>0&&est<=budget&&get('quota').checked,'اختار الصيدلية والملفات وراجع حد القراءات');
+  check(active&&p&&ids.length>0&&est>0&&est+retryReserve<=budget&&get('quota').checked,'اختار الصيدلية والملفات وراجع حد القراءات');
   status.textContent='عم نقرأ دفعات المبيعات المعتمدة...';
-  const target=await preparePilot({...active,importIds:ids,pharmacyCodes:[p],maxSourceReads:budget},store,{
-   progress:x=>{status.textContent='تمت قراءة '+x.fetched+' من '+x.expected+' دفعة؛ ما تم حفظ او تفعيل شي.';}
+  const expected = est - ids.length * 2;
+  const reader = boundedPilotReader(store, (fetched, retrying) => {
+    status.textContent = 'تمت قراءة '+fetched+' من '+expected+' دفعة.'+(retrying?' انقطع الاتصال، عم نعيد آخر دفعة صغيرة.':' ما تم حفظ او تفعيل شي.');
   });
+  const target=await preparePilot({...active,importIds:ids,pharmacyCodes:[p],maxSourceReads:budget-retryReserve},reader);
   check(epoch===authEpoch&&p===pharmacy.value&&ids.join('|')===readSelection().join('|'),'تغير نطاق التجربة');
   plan=target;
   const row=plan.rows[0].data;
