@@ -1,0 +1,260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function admin() {
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/returns_access/$(myEmail()))
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role == 'admin';
+    }
+    function validAccess() {
+      let u = request.resource.data;
+      return u.keys().hasOnly(['displayName','role','active','owner','updatedAt','scopeKey','boundUid'])
+        && u.keys().hasAll(['displayName','role','active','owner','updatedAt'])
+        && u.displayName is string && u.displayName.size() > 0 && u.displayName.size() <= 120
+        && u.role in ['representative','supervisor','returns_manager','market_manager','finance','reports','admin']
+        && u.active is bool && u.owner == false && u.updatedAt == request.time
+        && (u.role in ['representative','supervisor']
+          ? (u.scopeKey is string && u.scopeKey.size() > 0 && u.scopeKey.size() <= 200)
+          : !('scopeKey' in u))
+        && (!('boundUid' in u) || (u.boundUid is string && u.boundUid.size() > 0 && u.boundUid.size() <= 128));
+    }
+    match /returns_access/{email} {
+      allow get: if verifiedGoogle() && (myEmail() == email || admin());
+      allow list: if admin();
+      allow create: if admin() && myEmail() != email && email == email.lower() && validAccess()
+        && !('boundUid' in request.resource.data);
+      allow update: if admin() && myEmail() != email && resource.data.owner == false && validAccess()
+        && request.resource.data.get('boundUid','') == resource.data.get('boundUid','');
+      allow update: if verifiedGoogle() && myEmail() == email && resource.data.active == true
+        && resource.data.role != 'admin'
+        && (!(resource.data.role in ['representative','supervisor']) || 'scopeKey' in resource.data)
+        && !('boundUid' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['boundUid'])
+        && request.resource.data.boundUid == request.auth.uid;
+      allow delete: if admin() && myEmail() != email && resource.data.owner == false;
+    }
+    function validImport(uploadId) {
+      let d = request.resource.data;
+      return d.fileHash is string && d.fileHash.matches('[0-9a-f]{64}')
+        && uploadId == 'upload_' + d.fileHash && d.hashAlgorithm == 'SHA-256'
+        && d.fileName is string && d.fileName.size() <= 255
+        && d.records is int && d.records > 0
+        && d.pharmacies is int && d.pharmacies > 0 && d.pharmacies <= d.records
+        && d.documents is int && d.documents >= d.pharmacies && d.documents <= d.records
+        && d.startedAt is timestamp && d.updatedAt == request.time
+        && d.status in ['uploading','paused','completed']
+        && (d.status != 'completed' || (d.completedDocuments == d.documents && d.completedAt == request.time));
+    }
+    match /returns_imports/{uploadId} {
+      allow get, list: if admin();
+      allow create: if admin() && validImport(uploadId) && request.resource.data.status == 'uploading';
+      allow update: if admin() && resource.data.status != 'completed' && validImport(uploadId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','completedDocuments','completedAt']);
+    }
+    match /returns_sales_chunks/{chunkId} {
+      function validChunk() {
+        let d = request.resource.data;
+        let upload = get(/databases/$(database)/documents/returns_imports/$(d.sourceUploadId)).data;
+        return d.id == chunkId && d.records is list && d.records.size() > 0 && d.records.size() <= 160
+          && d.repPharmacyKey is string && d.repPharmacyKey.size() <= 402
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && upload.status == 'uploading' && upload.fileHash == d.sourceFileHash
+          && d.sourceUploadId == 'upload_' + d.sourceFileHash;
+      }
+      allow get, list: if admin();
+      allow create: if admin() && validChunk();
+    }
+    match /returns_pharmacies/{pharmacyId} {
+      allow get, list: if admin();
+      allow create, update: if admin() && request.resource.data.repPharmacyKey is string
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Spark candidate: bounded multi-line authorization with no privileged request writer.
+    function sparkActor() {
+      return get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+    }
+    function sparkSigned(a) {
+      return a.active == true && a.boundUid == request.auth.uid;
+    }
+    function sparkStockPath(k) {
+      return /databases/$(database)/documents/spark_batch_balances/$(k);
+    }
+    function sparkLedgerPath(k) {
+      return /databases/$(database)/documents/spark_batch_ledger/$(k);
+    }
+    function sparkClaimPath(k) {
+      return /databases/$(database)/documents/spark_return_requests/$(k);
+    }
+    function sparkPharmacyPath(k) {
+      return /databases/$(database)/documents/spark_pharmacy_assignments/$(k);
+    }
+    function sparkString(v) {
+      return v is string && v.matches('[A-Za-z0-9_-]{1,120}');
+    }
+    function sparkQuantity(v) {
+      return v is int && v > 0 && v <= 1000000000;
+    }
+    function sparkLineBound(line, id, slot) {
+      let ledger = getAfter(sparkLedgerPath(line.balanceId)).data;
+      return line is map && line.keys().hasOnly(['balanceId','quantity'])
+        && sparkString(line.balanceId) && sparkQuantity(line.quantity)
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity;
+    }
+    function sparkCreateClaim(id, d, a) {
+      let pharmacy = get(sparkPharmacyPath(d.pharmacyId)).data;
+      return sparkSigned(a) && a.role == 'representative'
+        && sparkString(id) && sparkString(d.pharmacyId)
+        && d.keys().hasOnly(['pharmacyId','repUid','repKey','supervisorKey','lines','status','revision','createdAt','updatedAt','reason'])
+        && d.repUid == request.auth.uid && d.repKey == a.scopeKey
+        && pharmacy.enabled == true && pharmacy.repKey == a.scopeKey && pharmacy.supervisorKey == d.supervisorKey
+        && d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 3
+        && sparkLineBound(d.lines[0], id, 0)
+        && (d.lines.size() < 2 || sparkLineBound(d.lines[1], id, 1))
+        && (d.lines.size() < 3 || sparkLineBound(d.lines[2], id, 2))
+        && d.status == 'pending_returns_manager' && d.revision == 0 && d.reason == ''
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    function sparkMaySeeClaim(a,d) {
+      return sparkSigned(a) && (
+         (a.role == 'representative' && d.repUid == request.auth.uid && d.repKey == a.scopeKey && d.status != 'approved_for_export')
+         || (a.role == 'supervisor' && d.supervisorKey == a.scopeKey && d.status in ['pending_supervisor','pending_market_manager','pending_finance'])
+         || (a.role == 'returns_manager' && d.status in ['pending_returns_manager','returned_to_returns_manager','approved_for_export'])
+         || (a.role == 'market_manager' && d.status == 'pending_market_manager')
+         || (a.role == 'finance' && d.status in ['pending_finance','approved_for_export']));
+    }
+    function sparkTransition(a, old, next) {
+      return sparkMaySeeClaim(a,old)
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason'])
+        && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.reason is string && next.reason.size() <= 500
+        && (
+          (a.role == 'representative' && old.status == 'returned_to_rep' && next.status == 'pending_returns_manager' && next.reason == '')
+          || (a.role == 'returns_manager' && old.status in ['pending_returns_manager','returned_to_returns_manager']
+              && (next.status == 'pending_supervisor' || (next.status == 'returned_to_rep' && next.reason.size() > 0)))
+          || (a.role == 'supervisor' && old.status == 'pending_supervisor'
+              && (next.status == 'pending_market_manager' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'market_manager' && old.status == 'pending_market_manager'
+              && (next.status == 'pending_finance' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'finance' && old.status == 'pending_finance'
+              && next.status == 'returned_to_returns_manager' && next.reason.size() > 0));
+    }
+    function sparkViewStock(a,stock) {
+      return sparkSigned(a) && a.role == 'representative' && stock.repKey == a.scopeKey && stock.approved == true;
+    }
+    function sparkLedgerWrite(k, d, before, a) {
+      let stock = get(sparkStockPath(k)).data;
+      let claim = getAfter(sparkClaimPath(d.lastRequest)).data;
+      return sparkViewStock(a,stock) && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','updatedAt'])
+        && sparkString(d.lastRequest) && !exists(sparkClaimPath(d.lastRequest))
+        && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < claim.lines.size()
+        && claim.status == 'pending_returns_manager' && claim.revision == 0 && claim.repUid == request.auth.uid
+        && claim.repKey == a.scopeKey && claim.pharmacyId == stock.pharmacyId
+        && claim.lines[d.lastSlot].balanceId == k && claim.lines[d.lastSlot].quantity == d.lastQuantity
+        && sparkQuantity(d.lastQuantity) && d.reserved == before + d.lastQuantity
+        && d.reserved is int && d.reserved <= stock.totalPurchased
+        && d.updatedAt == request.time;
+    }
+    match /spark_pharmacy_assignments/{pharmacyId} {
+      allow get: if verifiedGoogle() && sparkSigned(sparkActor())
+        && sparkActor().role == 'representative' && sparkActor().scopeKey == resource.data.repKey;
+    }
+    match /spark_batch_balances/{balanceId} {
+      allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),resource.data);
+    }
+    match /spark_batch_ledger/{balanceId} {
+      allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data);
+      allow create: if verifiedGoogle() && sparkLedgerWrite(balanceId,request.resource.data,0,sparkActor());
+      allow update: if verifiedGoogle() && sparkLedgerWrite(balanceId,request.resource.data,resource.data.reserved,sparkActor());
+    }
+    // Single-line finance proof. Prefix totals are precomputed from trusted latest-first price tiers.
+    function sparkFinanceActor(a) {
+      return sparkSigned(a) && a.role == 'finance';
+    }
+    function sparkFinanceLedgerPath(k) {
+      return /databases/$(database)/documents/spark_finance_ledger/$(k);
+    }
+    function sparkFinanceSource(k) {
+      return get(/databases/$(database)/documents/spark_finance_prices/$(k)).data;
+    }
+    function sparkPrefix(k, position, tier) {
+      let t = get(/databases/$(database)/documents/spark_finance_prices/$(k)/tiers/$(tier)).data;
+      return (sparkString(tier) && t.start is int && t.end is int && t.prefixMicros is int
+        && t.unitMicros is int && t.unitMicros >= 0 && position >= t.start && position <= t.end)
+        ? t.prefixMicros + (position - t.start) * t.unitMicros : -1;
+    }
+    function sparkFinanceCharge(k, before, d) {
+      let start = before == 0 ? 0 : sparkPrefix(k, before, d.startTier);
+      let finish = d.paid == 0 ? 0 : sparkPrefix(k, d.paid, d.endTier);
+      return start >= 0 && finish >= start && d.lastAmountMicros == finish - start;
+    }
+    function sparkFinanceLedgerWrite(k, d, paidBefore, bonusBefore, a) {
+      let old = get(sparkClaimPath(d.lastRequest)).data;
+      let next = getAfter(sparkClaimPath(d.lastRequest)).data;
+      let source = sparkFinanceSource(k);
+      return sparkFinanceActor(a) && sparkString(d.lastRequest)
+        && d.keys().hasOnly(['paid','bonus','lastRequest','lastSlot','lastPaid','lastBonus','lastAmountMicros','startTier','endTier','updatedAt'])
+        && old.status == 'pending_finance' && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size() && old.lines[d.lastSlot].balanceId == k
+        && next.status == 'approved_for_export' && next.revision == old.revision+1
+        && source.published == true && source.pharmacyId == old.pharmacyId
+        && source.scale == 1000000 && d.lastPaid is int && d.lastPaid >= 0 && d.lastBonus is int && d.lastBonus >= 0
+        && d.lastPaid + d.lastBonus == old.lines[d.lastSlot].quantity
+        && d.paid == paidBefore + d.lastPaid && d.paid <= source.paidCapacity
+        && d.bonus == bonusBefore + d.lastBonus && d.bonus <= source.bonusCapacity
+        && d.lastAmountMicros is int && d.lastAmountMicros >= 0 && d.updatedAt == request.time
+        && sparkFinanceCharge(k, paidBefore, d);
+    }
+    function sparkFinanceProof(id, oldLine, proof, slot) {
+      let ledger = getAfter(sparkFinanceLedgerPath(oldLine.balanceId)).data;
+      return (proof.keys().hasOnly(['balanceId','paid','bonus','amountMicros']) && proof.balanceId == oldLine.balanceId
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.updatedAt == request.time
+        && ledger.lastPaid == proof.paid && ledger.lastBonus == proof.bonus && ledger.lastAmountMicros == proof.amountMicros)
+        ? ledger.lastAmountMicros : -1;
+    }
+    function sparkFinanceProofSum(id, lines, proofs) {
+      let first = sparkFinanceProof(id, lines[0], proofs[0], 0);
+      let second = lines.size() > 1 ? sparkFinanceProof(id, lines[1], proofs[1], 1) : 0;
+      let third = lines.size() > 2 ? sparkFinanceProof(id, lines[2], proofs[2], 2) : 0;
+      return first >= 0 && second >= 0 && third >= 0 ? first + second + third : -1;
+    }
+    function sparkFinanceClaim(id, a, old, next) {
+      return sparkFinanceActor(a) && old.status == 'pending_finance' && old.lines.size() >= 1 && old.lines.size() <= 3
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','finance'])
+        && next.status == 'approved_for_export' && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.finance.keys().hasOnly(['lines','amountMicros','scale']) && next.finance.scale == 1000000
+        && next.finance.lines.size() == old.lines.size()
+        && next.finance.amountMicros is int && next.finance.amountMicros >= 0
+        && next.finance.amountMicros == sparkFinanceProofSum(id,old.lines,next.finance.lines);
+    }
+    match /spark_finance_prices/{k} {
+      allow get: if verifiedGoogle() && sparkFinanceActor(sparkActor());
+      match /tiers/{t} {
+        allow get: if verifiedGoogle() && sparkFinanceActor(sparkActor());
+        allow list: if verifiedGoogle() && sparkFinanceActor(sparkActor())
+          && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 100;
+      }
+    }
+    match /spark_finance_ledger/{k} {
+      allow get: if verifiedGoogle() && sparkFinanceActor(sparkActor());
+      allow create: if verifiedGoogle() && sparkFinanceLedgerWrite(k,request.resource.data,0,0,sparkActor());
+      allow update: if verifiedGoogle() && sparkFinanceLedgerWrite(k,request.resource.data,resource.data.paid,resource.data.bonus,sparkActor());
+    }
+    match /spark_return_requests/{requestId} {
+      allow get: if verifiedGoogle() && sparkMaySeeClaim(sparkActor(),resource.data);
+      allow list: if verifiedGoogle() && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 75
+        && sparkMaySeeClaim(sparkActor(),resource.data);
+      allow create: if verifiedGoogle() && sparkCreateClaim(requestId,request.resource.data,sparkActor());
+      allow update: if verifiedGoogle() && (sparkTransition(sparkActor(),resource.data,request.resource.data)
+        || sparkFinanceClaim(requestId,sparkActor(),resource.data,request.resource.data));
+    }
+    // Return requests and the reservation ledger stay closed.
+    match /{path=**} { allow read, write: if false; }
+  }
+}
