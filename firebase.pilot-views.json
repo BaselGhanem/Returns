@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.pilot-views.rules"},"emulators":{"firestore":{"port":8787}}}

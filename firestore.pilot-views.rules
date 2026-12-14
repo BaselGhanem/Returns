@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function admin() {
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/returns_access/$(myEmail()))
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role == 'admin';
+    }
+    function validAccess() {
+      let u = request.resource.data;
+      return u.keys().hasOnly(['displayName','role','active','owner','updatedAt','scopeKey','boundUid'])
+        && u.keys().hasAll(['displayName','role','active','owner','updatedAt'])
+        && u.displayName is string && u.displayName.size() > 0 && u.displayName.size() <= 120
+        && u.role in ['representative','supervisor','returns_manager','market_manager','finance','reports','admin']
+        && u.active is bool && u.owner == false && u.updatedAt == request.time
+        && (u.role in ['representative','supervisor']
+          ? (u.scopeKey is string && u.scopeKey.size() > 0 && u.scopeKey.size() <= 200)
+          : !('scopeKey' in u))
+        && (!('boundUid' in u) || (u.boundUid is string && u.boundUid.size() > 0 && u.boundUid.size() <= 128));
+    }
+    match /returns_access/{email} {
+      allow get: if verifiedGoogle() && (myEmail() == email || admin());
+      allow list: if admin();
+      allow create: if admin() && myEmail() != email && email == email.lower() && validAccess()
+        && !('boundUid' in request.resource.data);
+      allow update: if admin() && myEmail() != email && resource.data.owner == false && validAccess()
+        && request.resource.data.get('boundUid','') == resource.data.get('boundUid','');
+      allow update: if verifiedGoogle() && myEmail() == email && resource.data.active == true
+        && resource.data.role != 'admin'
+        && (!(resource.data.role in ['representative','supervisor']) || 'scopeKey' in resource.data)
+        && !('boundUid' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['boundUid'])
+        && request.resource.data.boundUid == request.auth.uid;
+      allow delete: if admin() && myEmail() != email && resource.data.owner == false;
+    }
+    function validImport(uploadId) {
+      let d = request.resource.data;
+      return d.fileHash is string && d.fileHash.matches('[0-9a-f]{64}')
+        && uploadId == 'upload_' + d.fileHash && d.hashAlgorithm == 'SHA-256'
+        && d.fileName is string && d.fileName.size() <= 255
+        && d.records is int && d.records > 0
+        && d.pharmacies is int && d.pharmacies > 0 && d.pharmacies <= d.records
+        && d.documents is int && d.documents >= d.pharmacies && d.documents <= d.records
+        && d.startedAt is timestamp && d.updatedAt == request.time
+        && d.status in ['uploading','paused','completed']
+        && (d.status != 'completed' || (d.completedDocuments == d.documents && d.completedAt == request.time));
+    }
+    match /returns_imports/{uploadId} {
+      allow get, list: if admin();
+      allow create: if admin() && validImport(uploadId) && request.resource.data.status == 'uploading';
+      allow update: if admin() && resource.data.status != 'completed' && validImport(uploadId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','completedDocuments','completedAt']);
+    }
+    match /returns_sales_chunks/{chunkId} {
+      function validChunk() {
+        let d = request.resource.data;
+        let upload = get(/databases/$(database)/documents/returns_imports/$(d.sourceUploadId)).data;
+        return d.id == chunkId && d.records is list && d.records.size() > 0 && d.records.size() <= 160
+          && d.repPharmacyKey is string && d.repPharmacyKey.size() <= 402
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && upload.status == 'uploading' && upload.fileHash == d.sourceFileHash
+          && d.sourceUploadId == 'upload_' + d.sourceFileHash;
+      }
+      allow get, list: if admin();
+      allow create: if admin() && validChunk();
+    }
+    match /returns_pharmacies/{pharmacyId} {
+      allow get, list: if admin();
+      allow create, update: if admin() && request.resource.data.repPharmacyKey is string
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Test-only review views. Privileged writer sanitizes each actor's view separately.
+    // Raw sales, ledger and business requests retain their existing denies.
+    function currentScopedActor() {
+      return get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+    }
+    function mayReadStaffInbox(ownerUid) {
+      let a=currentScopedActor();
+      return a.active == true && a.boundUid == request.auth.uid && ownerUid == request.auth.uid;
+    }
+    match /stage_staff_inbox/{ownerUid}/rows/{requestId} {
+      allow get: if verifiedGoogle() && mayReadStaffInbox(ownerUid);
+      allow list: if verifiedGoogle() && mayReadStaffInbox(ownerUid)
+        && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 75;
+    }
+    // Return requests and the reservation ledger stay closed.
+    match /{path=**} { allow read, write: if false; }
+  }
+}

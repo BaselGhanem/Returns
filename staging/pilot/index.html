@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>المرتجعات | تجربة الفريق</title><link rel="stylesheet" href="/pilot.css"><script type="module" src="/pilot.js"></script></head>
+<body>
+<header><div><small>DAD RETURNS</small><h1>إدارة المرتجعات</h1><p>من طلب المندوب إلى اعتماد المالية</p></div><span class="tag">تجربة معزولة · بيانات وهمية</span></header>
+<main>
+ <section class="panel" aria-label="الحساب التجريبي"><label for="fixture">اختر دور التجربة</label><select id="fixture"><option value="">اختار الدور</option></select><p id="identity">لم يتم اختيار دور.</p><p id="message" role="status" aria-live="polite"></p></section>
+ <section class="panel" id="compose" hidden>
+  <h2>طلب مرتجع جديد</h2><label for="pharmacy">الصيدلية</label><select id="pharmacy"></select>
+  <form id="line-form"><div><label for="batch">الصنف والباتش</label><select id="batch" required></select></div><div><label for="quantity">الكمية</label><input type="number" id="quantity" step="1" min="1" required></div><button type="submit" class="secondary">أضف سطر</button></form>
+  <div id="draft" aria-live="polite"></div><button type="button" id="submit">إرسال لرئيس قسم الطلبيات</button>
+ </section>
+ <section class="panel"><div class="bar"><h2>طلبات الدور الحالي</h2><button id="reload" type="button" class="secondary">تحديث القائمة</button></div><div id="queue">اختار دور لعرض طلباته.</div></section>
+</main></body></html>
