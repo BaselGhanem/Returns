@@ -1,6 +1,8 @@
+import {validateResume,uploadErrorStage} from './sales-upload-resume.mjs';
+import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
 import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
 import {decodeSalesMapping, encodeSalesMapping, saveSalesMapping} from './shared-sales-mapping.mjs';
-import { db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
+import { db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, documentId, limit, startAfter, serverTimestamp } from './firebase.js';
 import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
@@ -662,7 +664,80 @@ async function syncPharmacyDirectory(rows, onProgress=()=>{}) {
         onProgress(++indexed,pharmacies.size);
     }
 }
-async function commitSales(){const button=$(`commitSales`),fileInput=$(`salesFile`);if(uploadInProgress)return;if(!uploadMeta||!uploadRows.length||uploadMeta.errors.length)return showBanner(`اختر ملفًا صالحًا أولًا.`,`error`);button.disabled=true;fileInput.disabled=true;$(`salesMappingFile`).disabled=true;$(`cancelUpload`).disabled=false;uploadCancelled=false;uploadInProgress=true;const chunks=buildSalesChunks(uploadRows,uploadMeta.hash),uploadId=`upload_${uploadMeta.hash}`;try{const matching=await getDocs(query(collection(db,IMPORTS),where(`fileHash`,`==`,uploadMeta.hash),limit(1)));let previous=null;matching.forEach(item=>{previous={id:item.id,...item.data()};});if(previous?.status===`completed`)throw new Error(`هذا الملف مرفوع ومعتمد مسبقًا.`);const existingSnap=await getDocs(query(collection(db,SALES_CHUNKS),where(`sourceUploadId`,`==`,uploadId))),existingIds=new Set();existingSnap.forEach(item=>existingIds.add(item.id));await setDoc(doc(db,IMPORTS,uploadId),{fileName:uploadMeta.name,fileHash:uploadMeta.hash,hashAlgorithm:`SHA-256`,records:uploadRows.length,pharmacies:uploadMeta.pharmacies,documents:chunks.length,status:`uploading`,startedAt:previous?.startedAt||serverNow(),updatedAt:serverNow()},{merge:true});let completed=existingIds.size;setUploadProgress(completed,chunks.length,existingIds.size?`استكمال الرفع من آخر نقطة مكتملة...`:`بدء الرفع الآمن...`);for(const chunk of chunks){if(existingIds.has(chunk.id))continue;if(uploadCancelled){await setDoc(doc(db,IMPORTS,uploadId),{status:`paused`,completedDocuments:completed,updatedAt:serverNow()},{merge:true});showBanner(`تم إيقاف الرفع عند ${completed} من ${chunks.length}. يمكنك رفع الملف نفسه لاحقًا للاستكمال.`,`info`);return;}await setDoc(doc(db,SALES_CHUNKS,chunk.id),{...chunk,sourceUploadId:uploadId,sourceFileHash:uploadMeta.hash,createdAt:serverNow(),updatedAt:serverNow()});completed+=1;setUploadProgress(completed,chunks.length,`جاري رفع البيانات بشكل آمن...`);}$(`cancelUpload`).disabled=true;await syncPharmacyDirectory(uploadRows,(indexed,total)=>setUploadProgress(indexed,total,`جاري فهرسة الصيدليات...`,`صيدلية`));setUploadProgress(uploadMeta.pharmacies,uploadMeta.pharmacies,`جاري تثبيت اكتمال الرفع...`,`صيدلية`);await setDoc(doc(db,IMPORTS,uploadId),{status:`completed`,completedDocuments:chunks.length,completedAt:serverNow(),updatedAt:serverNow()},{merge:true});setUploadProgress(chunks.length,chunks.length,`اكتمل الرفع والاعتماد بنجاح`);showBanner(`تم اعتماد ${uploadRows.length.toLocaleString(`en-US`)} سجل داخل ${chunks.length.toLocaleString(`en-US`)} Document فقط.`,`success`);uploadRows=[];uploadMeta=null;fileInput.value=``;$(`preview`).innerHTML=``;await loadUploadLogs();}catch(error){console.error(error);const exhausted=error?.code===`resource-exhausted`||text(error?.message).includes(`resource-exhausted`);showBanner(exhausted?`حصة Firebase مستنفدة حاليًا. أعد رفع الملف نفسه بعد تجدد الحصة؛ سيكمل من آخر Document محفوظ دون تكرار.`:(error.message||`تعذر رفع الملف.`),`error`);}finally{uploadInProgress=false;$(`cancelUpload`).disabled=true;button.disabled=!uploadRows.length;fileInput.disabled=false;$(`salesMappingFile`).disabled=false;}}
+async function commitSales(){
+ const button=$('commitSales'),fileInput=$('salesFile'),mappingInput=$('salesMappingFile'),cancel=$('cancelUpload'),saveMapping=$('saveSalesMapping');
+ if(uploadInProgress)return;
+ if(!uploadMeta||!uploadRows.length||uploadMeta.errors.length)return showBanner('اختر ملفا صالحا أولا.','error');
+ button.disabled=true;fileInput.disabled=true;mappingInput.disabled=true;cancel.disabled=false;uploadCancelled=false;uploadInProgress=true;
+ const savedMappingDisabled=saveMapping?.disabled;
+ if(saveMapping)saveMapping.disabled=true;
+ const snapshot=uploadRows,meta=uploadMeta,chunks=buildSalesChunks(snapshot,meta.hash),uploadId='upload_'+meta.hash;
+ const importRef=doc(db,IMPORTS,uploadId);
+ const metadata={fileHash:meta.hash,hashAlgorithm:'SHA-256',records:snapshot.length,pharmacies:meta.pharmacies,documents:chunks.length};
+ let phase='قراءة سجل الرفع',completed=0,committed=false;
+ try{
+  const initial=await getDocFromServer(importRef);
+  const previous=initial.exists()?initial.data():null;
+  if(previous?.status==='completed')throw Error('هذا الملف مرفوع ومعتمد مسبقا.');
+  phase='فحص الدفعات المحفوظة';
+  const loaded=[];
+  let cursor=null;
+  while(loaded.length<=chunks.length){
+   const size=Math.min(60,chunks.length+1-loaded.length);
+   const fields=[where('sourceUploadId','==',uploadId),orderBy(documentId())];
+   if(cursor)fields.push(startAfter(cursor));
+   fields.push(limit(size));
+   const saved=await getDocsFromServer(query(collection(db,SALES_CHUNKS),...fields));
+   loaded.push(...saved.docs.map(d=>({id:d.id,data:d.data()})));
+   if(saved.size<size)break;
+   cursor=saved.docs.at(-1).id;
+   setUploadProgress(loaded.length,chunks.length,'جاري التحقق من الدفعات المحفوظة...');
+  }
+  const existing=validateResume(previous,metadata,loaded,chunks);
+  completed=existing.size;
+  phase=previous?'استئناف سجل الرفع':'فتح سجل الرفع';
+  await runTransaction(db,async tx=>{
+   const check=await tx.get(importRef),latest=check.exists()?check.data():null;
+   if(latest?.status==='completed')throw Error('هذا الملف مرفوع ومعتمد مسبقا.');
+   if((latest?.updatedAt?.toMillis()??null)!==(previous?.updatedAt?.toMillis()??null))throw Error('سجل الرفع تغير في نافذة ثانية. ما تم تعديل أي دفعة.');
+   if(!latest)tx.set(importRef,{...metadata,fileName:meta.name,status:'uploading',startedAt:serverNow(),updatedAt:serverNow()});
+   else if(latest.status==='paused')tx.update(importRef,{status:'uploading',updatedAt:serverNow()});
+  });
+  setUploadProgress(completed,chunks.length,completed?'استكمال الرفع من الدفعات المحفوظة':'بدء الرفع الآمن');
+  for(const chunk of chunks){
+   if(existing.has(chunk.id))continue;
+   if(uploadCancelled){
+    phase='حفظ الإيقاف المؤقت';
+    await updateDoc(importRef,{status:'paused',completedDocuments:completed,updatedAt:serverNow()});
+    showBanner('تم إيقاف الرفع عند '+completed+' من '+chunks.length+'. ما تم حذف أي دفعة.','info');return;
+   }
+   phase='حفظ الدفعة '+(completed+1)+' من '+chunks.length;
+   await setDoc(doc(db,SALES_CHUNKS,chunk.id),{...chunk,sourceUploadId:uploadId,sourceFileHash:meta.hash,createdAt:serverNow(),updatedAt:serverNow()});
+   completed++;
+   setUploadProgress(completed,chunks.length,'جاري رفع البيانات بشكل آمن...');
+  }
+  cancel.disabled=true;
+  phase='فهرسة الصيدليات';
+  await syncPharmacyDirectory(snapshot,(indexed,total)=>{phase='فهرسة الصيدلية '+Math.min(indexed+1,total)+' من '+total;setUploadProgress(indexed,total,'جاري فهرسة الصيدليات...','صيدلية');});
+  phase='الاعتماد النهائي للملف';
+  setUploadProgress(meta.pharmacies,meta.pharmacies,'جاري تثبيت اكتمال الرفع...','صيدلية');
+  await updateDoc(importRef,{status:'completed',completedDocuments:chunks.length,completedAt:serverNow(),updatedAt:serverNow()});
+  committed=true;
+  setUploadProgress(chunks.length,chunks.length,'اكتمل الرفع والاعتماد بنجاح');
+  showBanner('تم اعتماد '+snapshot.length.toLocaleString('en-US')+' سجل داخل '+chunks.length.toLocaleString('en-US')+' مستند.','success');
+  uploadRows=[];uploadMeta=null;fileInput.value='';$('preview').replaceChildren();
+  phase='تحديث سجل الرفع';
+  await loadUploadLogs();
+ }catch(error){
+  console.error('Returns import:',phase,error.code||'',error.message);
+  if(committed)showBanner('الملف اعتمد بنجاح، بس تعذر تحديث عرض سجل الرفع. ما تعيد رفعه.','info');
+  else if(error?.code==='resource-exhausted')showBanner('حصة Firebase مستنفدة خلال '+phase+'. الدفعات المحفوظة باقية.','error');
+  else showBanner(uploadErrorStage(error,phase),'error');
+ }finally{
+  uploadInProgress=false;cancel.disabled=true;button.disabled=!uploadRows.length;fileInput.disabled=false;mappingInput.disabled=false;
+  if(saveMapping)saveMapping.disabled=savedMappingDisabled;
+ }
+}
 async function loadUploadLogs(){const snap=await getDocs(query(collection(db,IMPORTS),orderBy(`updatedAt`,`desc`),limit(50))),rows=[];snap.forEach(item=>rows.push({id:item.id,...item.data()}));const labels={completed:`مكتمل`,uploading:`قيد الرفع`,paused:`متوقف مؤقتًا`};$(`uploadLogs`).innerHTML=rows.length?`<div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الملف</th><th>السجلات</th><th>Documents</th><th>الحالة</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${dateText(row.completedAt||row.updatedAt||row.createdAt||row.startedAt)}</td><td>${escapeHtml(row.fileName)}</td><td>${number(row.records).toLocaleString(`en-US`)}</td><td>${number(row.completedDocuments||row.documents).toLocaleString(`en-US`)}</td><td><span class="status ${row.status===`completed`?`approved_for_export`:`pending_returns_manager`}">${labels[row.status]||`مكتمل قديم`}</span></td></tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا توجد ملفات مرفوعة.</div>`;}
 let adminUsers = [];
 
