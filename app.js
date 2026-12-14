@@ -16,7 +16,7 @@ const STATUS_LABELS = {
 const $ = id => document.getElementById(id);
 const text = value => String(value ?? ``).trim();
 const normalize = value => text(value).toLocaleLowerCase(`ar`).replace(/\s+/g, ` `);
-const number = value => { const parsed = Number(text(value).replace(/,/g, ``).replace(/[٠-٩]/g, digit => String(`٠١٢٣٤٥٦٧٨٩`.indexOf(digit)))); return Number.isFinite(parsed) ? parsed : 0; };
+const number = value => { const parsed = Number(text(value).replace(/[,٬]/g, ``).replace(/٫/g, `.`).replace(/[٠-٩]/g, digit => String(`٠١٢٣٤٥٦٧٨٩`.indexOf(digit)))); return Number.isFinite(parsed) ? parsed : 0; };
 const money = value => number(value).toLocaleString(`en-US`, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const escapeHtml = value => text(value).replace(/&/g, `&amp;`).replace(/</g, `&lt;`).replace(/>/g, `&gt;`).replace(/"/g, `&quot;`).replace(/'/g, `&#039;`);
 const hash = value => { let a = 2166136261, b = 2246822519; for (const char of String(value)) { const code = char.charCodeAt(0); a = Math.imul(a ^ code, 16777619); b = Math.imul(b ^ code, 3266489917); } return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`; };
@@ -24,11 +24,23 @@ const now = () => new Date();
 const serverNow = () => serverTimestamp();
 const dateText = value => { const date = value?.toDate ? value.toDate() : new Date(value || Date.now()); return Number.isNaN(date.getTime()) ? `-` : date.toLocaleString(`en-GB`); };
 const isoDate = value => {
-    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
-    const raw = text(value); if (!raw) return ``;
-    const ymd = raw.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/); if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, `0`)}-${ymd[3].padStart(2, `0`)}`;
-    const dmy = raw.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/); if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, `0`)}-${dmy[1].padStart(2, `0`)}`;
-    const parsed = new Date(raw); return Number.isNaN(parsed.getTime()) ? `` : parsed.toISOString().slice(0, 10);
+    const date = Object.prototype.toString.call(value) === '[object Date]' ? value : null;
+    const raw = text(value).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    let y,m,d;
+    if(date && !Number.isNaN(date.getTime())) [y,m,d]=[date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate()];
+    else if(typeof value==='number' && typeof XLSX!=='undefined'){
+        const parsed=XLSX.SSF.parse_date_code(value);if(!parsed)return '';({y,m,d}=parsed);
+    } else {
+        const ymd=raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
+        const dmy=raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+        if(ymd) [y,m,d]=ymd.slice(1).map(Number);
+        else if(dmy) [d,m,y]=dmy.slice(1).map(Number);
+        else return '';
+    }
+    if(y<1900||y>9999||m<1||m>12||d<1||d>31)return '';
+    const check=new Date(Date.UTC(y,m-1,d));
+    if(check.getUTCFullYear()!==y||check.getUTCMonth()+1!==m||check.getUTCDate()!==d)return '';
+    return [y,String(m).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
 };
 const params = new URLSearchParams(location.search);
 let currentAccess = null;
@@ -571,8 +583,8 @@ async function initDetail(){const id=text(params.get(`id`));if(!id)return locati
 let uploadRows=[],uploadMeta=null,uploadCancelled=false,uploadInProgress=false;
 async function fileHash(file){const digest=await crypto.subtle.digest(`SHA-256`,await file.arrayBuffer());return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,`0`)).join(``);}
 function downloadTemplate() {
-    const columns = ["تاريخ البيع","رقم الفاتورة","اسم المندوب","اسم المشرف","كود الصيدلية","اسم الصيدلية","كود الصنف","اسم الصنف","Batch","تاريخ الانتهاء","الكمية المباعة","البونص","سعر الوحدة"];
-    const example = ['2026-08-01','INV-10001','مندوب تجريبي','مشرف تجريبي','PH-001','صيدلية المثال','P-100','صنف تجريبي','B24001','2027-12-31',10,2,5.25];
+    const columns = ["تاريخ البيع","رقم الفاتورة","اسم المندوب","كود الصيدلية","اسم الصيدلية","اسم الصنف","Batch","تاريخ الانتهاء","الكمية المباعة","البونص","سعر الوحدة"];
+    const example = ['01-08-2026','INV-10001','مندوب تجريبي','PH-001','صيدلية المثال','صنف تجريبي','B24001','2027-12-31',10,2,5.25];
     const book = XLSX.utils.book_new();
     const widths = columns.map(() => ({wch: 21}));
     const sales = XLSX.utils.aoa_to_sheet([columns]);
@@ -590,7 +602,45 @@ function buildSalesChunks(rows, fileHashValue) {
     return chunks;
 }
 function setUploadProgress(completed, total, message) { const panel=$(`uploadProgress`),bar=$(`uploadProgressBar`),label=$(`uploadProgressLabel`),count=$(`uploadProgressCount`);if(!panel)return;panel.classList.remove(`hidden`);const pct=total?Math.round((completed/total)*100):0;bar.style.width=`${pct}%`;bar.setAttribute(`aria-valuenow`,pct);label.textContent=message;count.textContent=`${completed.toLocaleString(`en-US`)} / ${total.toLocaleString(`en-US`)} Documents`; }
-async function parseSales(file){const workbook=XLSX.read(await file.arrayBuffer(),{type:`array`,cellDates:true}),sheet=workbook.Sheets[workbook.SheetNames[0]],source=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:false}),errors=[],map=new Map();source.forEach((raw,index)=>{const row={saleDate:isoDate(raw[`تاريخ البيع`]),invoiceNumber:text(raw[`رقم الفاتورة`]),repName:text(raw[`اسم المندوب`]),supervisorName:text(raw[`اسم المشرف`]),pharmacyCode:text(raw[`كود الصيدلية`]),pharmacyName:text(raw[`اسم الصيدلية`]),productCode:text(raw[`كود الصنف`]),productName:text(raw[`اسم الصنف`]),batch:text(raw[`Batch`]||raw[`الباتش`]),expiryDate:isoDate(raw[`تاريخ الانتهاء`]),soldQty:number(raw[`الكمية المباعة`]),bonusQty:number(raw[`البونص`]||raw[`الكمية المجانية`]),unitPrice:number(raw[`سعر الوحدة`])};if(!row.saleDate||!row.invoiceNumber||!row.repName||!row.supervisorName||!row.pharmacyCode||!row.pharmacyName||!row.productCode||!row.productName||!row.batch||!row.expiryDate||row.soldQty<0||row.bonusQty<0||row.soldQty+row.bonusQty<=0||row.unitPrice<0){errors.push(`السطر ${index+2}: بيانات إلزامية ناقصة أو كمية غير صحيحة.`);return;}row.repKey=normalize(row.repName);row.supervisorKey=normalize(row.supervisorName);row.repPharmacyKey=`${row.repKey}__${normalize(row.pharmacyCode)}`;const key=saleIdentity(row);const current=map.get(key)||{...row,soldQty:0,bonusQty:0};current.soldQty+=row.soldQty;current.bonusQty+=row.bonusQty;map.set(key,current);});uploadRows=[...map.values()];const hashValue=await fileHash(file),chunks=buildSalesChunks(uploadRows,hashValue);uploadMeta={name:file.name,size:file.size,hash:hashValue,errors,plannedDocuments:chunks.length,pharmacies:new Set(uploadRows.map(row=>row.repPharmacyKey)).size};const sample=uploadRows.slice(0,8);$(`preview`).innerHTML=`<div class="pills"><span class="pill">سجلات Excel: ${uploadRows.length.toLocaleString(`en-US`)}</span><span class="pill">Firestore Documents: ${chunks.length.toLocaleString(`en-US`)}</span><span class="pill">الصيدليات: ${uploadMeta.pharmacies.toLocaleString(`en-US`)}</span><span class="pill">الأخطاء: ${errors.length}</span></div>${errors.length?`<div class="banner show error">${errors.slice(0,8).join(` — `)}</div>`:``}<div class="table-wrap"><table class="table"><thead><tr>${sample[0]?Object.keys(sample[0]).filter(key=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(key=>`<th>${escapeHtml(key)}</th>`).join(``):`<th>لا توجد بيانات</th>`}</tr></thead><tbody>${sample.map(row=>`<tr>${Object.entries(row).filter(([key])=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(([,value])=>`<td>${escapeHtml(value)}</td>`).join(``)}</tr>`).join(``)}</tbody></table></div>`;$(`commitSales`).disabled=!uploadRows.length||errors.length>0;$(`cancelUpload`).disabled=true;$(`uploadProgress`).classList.add(`hidden`);}
+function downloadMappingTemplate() {
+    const book=XLSX.utils.book_new();
+    const reps=XLSX.utils.aoa_to_sheet([['اسم المندوب','اسم المشرف']]);
+    const products=XLSX.utils.aoa_to_sheet([['اسم الصنف','كود الصنف']]);
+    reps['!cols']=products['!cols']=[{wch:26},{wch:26}];
+    XLSX.utils.book_append_sheet(book,reps,'Supervisors');
+    XLSX.utils.book_append_sheet(book,products,'Products');
+    XLSX.writeFile(book,'Returns_Sales_Mapping.xlsx');
+}
+function readSalesMapping(book) {
+    const result={supervisors:new Map(),products:new Map()};
+    const lookups=[['Supervisors','اسم المندوب','اسم المشرف','supervisors'],['Products','اسم الصنف','كود الصنف','products']];
+    for(const [name,left,right,key] of lookups){
+        const sheet=book.Sheets[name];if(!sheet)continue;
+        XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false}).forEach((row,i)=>{
+            const id=normalize(row[left]), value=text(row[right]);
+            if(!id||!value)throw new Error(`ورقة ${name}، السطر ${i+2}: في اسم أو قيمة ربط ناقصة.`);
+            const known=result[key].get(id);
+            if(known&&known!==value)throw new Error(`ورقة ${name}، السطر ${i+2}: الاسم مربوط بقيمتين مختلفتين.`);
+            result[key].set(id,value);
+        });
+    }
+    return result;
+}
+let externalMapping={supervisors:new Map(),products:new Map()};
+function mergedMapping(primary,secondary) {
+    const merged={supervisors:new Map(primary.supervisors),products:new Map(primary.products)};
+    for(const key of Object.keys(merged))for(const [id,value] of secondary[key]){
+        const old=merged[key].get(id);
+        if(old&&old!==value)throw new Error('بيانات الربط بالملفين فيها تعارض.');
+        merged[key].set(id,value);
+    }
+    return merged;
+}
+function importNumber(raw,integer){
+    const v=text(raw).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٬/g,',').replace(/٫/g,'.');
+    return (integer?/^(?:\d+|\d{1,3}(?:,\d{3})+)$/:/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/).test(v)&&Number.isFinite(Number(v.replace(/,/g,'')));
+}
+async function parseSales(file){const workbook=XLSX.read(await file.arrayBuffer(),{type:`array`,cellDates:true}),sheet=workbook.Sheets.Sales||workbook.Sheets[workbook.SheetNames[0]],mapping=mergedMapping(externalMapping,readSalesMapping(workbook)),source=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:false}),rawDates=XLSX.utils.sheet_to_json(sheet,{defval:``,raw:true}),errors=[],map=new Map();source.forEach((raw,index)=>{const row={saleDate:isoDate(rawDates[index]?.[`تاريخ البيع`] ?? raw[`تاريخ البيع`]),invoiceNumber:text(raw[`رقم الفاتورة`]),repName:text(raw[`اسم المندوب`]),supervisorName:mapping.supervisors.get(normalize(raw[`اسم المندوب`]))||text(raw[`اسم المشرف`]),pharmacyCode:text(raw[`كود الصيدلية`]),pharmacyName:text(raw[`اسم الصيدلية`]),productCode:mapping.products.get(normalize(raw[`اسم الصنف`]))||text(raw[`كود الصنف`]),productName:text(raw[`اسم الصنف`]),batch:text(raw[`Batch`]||raw[`الباتش`]),expiryDate:isoDate(rawDates[index]?.[`تاريخ الانتهاء`] ?? raw[`تاريخ الانتهاء`]),soldQty:number(raw[`الكمية المباعة`]),bonusQty:number(raw[`البونص`]||raw[`الكمية المجانية`]),unitPrice:number(raw[`سعر الوحدة`])};if(!row.supervisorName||!row.productCode){errors.push(`السطر ${index+2}: الربط ناقص (${!row.supervisorName?'المندوب '+row.repName:''}${!row.supervisorName&&!row.productCode?' / ':''}${!row.productCode?'الصنف '+row.productName:''}).`);return;}if([row.invoiceNumber,row.repName,row.supervisorName,row.pharmacyCode,row.pharmacyName,row.productCode,row.productName,row.batch].some(x=>x.length>200)||!importNumber(raw[`الكمية المباعة`],true)||!importNumber(raw[`سعر الوحدة`],false)||(text(raw[`البونص`]||raw[`الكمية المجانية`])&&!importNumber(raw[`البونص`]||raw[`الكمية المجانية`],true))||!row.saleDate||!row.invoiceNumber||!row.repName||!row.supervisorName||!row.pharmacyCode||!row.pharmacyName||!row.productCode||!row.productName||!row.batch||!row.expiryDate||row.soldQty<0||row.bonusQty<0||row.soldQty+row.bonusQty<=0||row.unitPrice<0){errors.push(`السطر ${index+2}: بيانات إلزامية ناقصة أو كمية غير صحيحة.`);return;}row.repKey=normalize(row.repName);row.supervisorKey=normalize(row.supervisorName);row.repPharmacyKey=`${row.repKey}__${normalize(row.pharmacyCode)}`;const key=saleIdentity(row);const current=map.get(key)||{...row,soldQty:0,bonusQty:0};current.soldQty+=row.soldQty;current.bonusQty+=row.bonusQty;map.set(key,current);});uploadRows=[...map.values()];const hashValue=await fileHash(file),chunks=buildSalesChunks(uploadRows,hashValue);uploadMeta={name:file.name,size:file.size,hash:hashValue,errors,plannedDocuments:chunks.length,pharmacies:new Set(uploadRows.map(row=>row.repPharmacyKey)).size};const sample=uploadRows.slice(0,8);$(`preview`).innerHTML=`<div class="pills"><span class="pill">سجلات Excel: ${uploadRows.length.toLocaleString(`en-US`)}</span><span class="pill">Firestore Documents: ${chunks.length.toLocaleString(`en-US`)}</span><span class="pill">الصيدليات: ${uploadMeta.pharmacies.toLocaleString(`en-US`)}</span><span class="pill">الأخطاء: ${errors.length}</span></div>${errors.length?`<div class="banner show error">${errors.slice(0,8).map(escapeHtml).join(` — `)}</div>`:``}<div class="table-wrap"><table class="table"><thead><tr>${sample[0]?Object.keys(sample[0]).filter(key=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(key=>`<th>${escapeHtml(key)}</th>`).join(``):`<th>لا توجد بيانات</th>`}</tr></thead><tbody>${sample.map(row=>`<tr>${Object.entries(row).filter(([key])=>![`pharmacyCode`,`invoiceNumber`,`batch`].includes(key)).slice(0,10).map(([,value])=>`<td>${escapeHtml(value)}</td>`).join(``)}</tr>`).join(``)}</tbody></table></div>`;$(`commitSales`).disabled=!uploadRows.length||errors.length>0;$(`cancelUpload`).disabled=true;$(`uploadProgress`).classList.add(`hidden`);}
 async function syncPharmacyDirectory(rows) {
     const pharmacies = new Map();
     rows.forEach(row => {
@@ -603,7 +653,7 @@ async function syncPharmacyDirectory(rows) {
     });
     for (const [key, pharmacy] of pharmacies) await setDoc(doc(db, PHARMACIES, `ph_${hash(key)}`), pharmacy, { merge: true });
 }
-async function commitSales(){const button=$(`commitSales`),fileInput=$(`salesFile`);if(!uploadMeta||!uploadRows.length)return showBanner(`اختر ملفًا صالحًا أولًا.`,`error`);button.disabled=true;fileInput.disabled=true;$(`cancelUpload`).disabled=false;uploadCancelled=false;uploadInProgress=true;const chunks=buildSalesChunks(uploadRows,uploadMeta.hash),uploadId=`upload_${uploadMeta.hash}`;try{const matching=await getDocs(query(collection(db,IMPORTS),where(`fileHash`,`==`,uploadMeta.hash),limit(1)));let previous=null;matching.forEach(item=>{previous={id:item.id,...item.data()};});if(previous?.status===`completed`)throw new Error(`هذا الملف مرفوع ومعتمد مسبقًا.`);const existingSnap=await getDocs(query(collection(db,SALES_CHUNKS),where(`sourceUploadId`,`==`,uploadId))),existingIds=new Set();existingSnap.forEach(item=>existingIds.add(item.id));await setDoc(doc(db,IMPORTS,uploadId),{fileName:uploadMeta.name,fileHash:uploadMeta.hash,hashAlgorithm:`SHA-256`,records:uploadRows.length,pharmacies:uploadMeta.pharmacies,documents:chunks.length,status:`uploading`,startedAt:previous?.startedAt||serverNow(),updatedAt:serverNow()},{merge:true});let completed=existingIds.size;setUploadProgress(completed,chunks.length,existingIds.size?`استكمال الرفع من آخر نقطة مكتملة...`:`بدء الرفع الآمن...`);for(const chunk of chunks){if(existingIds.has(chunk.id))continue;if(uploadCancelled){await setDoc(doc(db,IMPORTS,uploadId),{status:`paused`,completedDocuments:completed,updatedAt:serverNow()},{merge:true});showBanner(`تم إيقاف الرفع عند ${completed} من ${chunks.length}. يمكنك رفع الملف نفسه لاحقًا للاستكمال.`,`info`);return;}await setDoc(doc(db,SALES_CHUNKS,chunk.id),{...chunk,sourceUploadId:uploadId,sourceFileHash:uploadMeta.hash,createdAt:serverNow(),updatedAt:serverNow()});completed+=1;setUploadProgress(completed,chunks.length,`جاري رفع البيانات بشكل آمن...`);}await syncPharmacyDirectory(uploadRows);await setDoc(doc(db,IMPORTS,uploadId),{status:`completed`,completedDocuments:chunks.length,completedAt:serverNow(),updatedAt:serverNow()},{merge:true});setUploadProgress(chunks.length,chunks.length,`اكتمل الرفع والاعتماد بنجاح`);showBanner(`تم اعتماد ${uploadRows.length.toLocaleString(`en-US`)} سجل داخل ${chunks.length.toLocaleString(`en-US`)} Document فقط.`,`success`);uploadRows=[];uploadMeta=null;fileInput.value=``;$(`preview`).innerHTML=``;await loadUploadLogs();}catch(error){console.error(error);const exhausted=error?.code===`resource-exhausted`||text(error?.message).includes(`resource-exhausted`);showBanner(exhausted?`حصة Firebase مستنفدة حاليًا. أعد رفع الملف نفسه بعد تجدد الحصة؛ سيكمل من آخر Document محفوظ دون تكرار.`:(error.message||`تعذر رفع الملف.`),`error`);}finally{uploadInProgress=false;$(`cancelUpload`).disabled=true;button.disabled=!uploadRows.length;fileInput.disabled=false;}}
+async function commitSales(){const button=$(`commitSales`),fileInput=$(`salesFile`);if(uploadInProgress)return;if(!uploadMeta||!uploadRows.length||uploadMeta.errors.length)return showBanner(`اختر ملفًا صالحًا أولًا.`,`error`);button.disabled=true;fileInput.disabled=true;$(`salesMappingFile`).disabled=true;$(`cancelUpload`).disabled=false;uploadCancelled=false;uploadInProgress=true;const chunks=buildSalesChunks(uploadRows,uploadMeta.hash),uploadId=`upload_${uploadMeta.hash}`;try{const matching=await getDocs(query(collection(db,IMPORTS),where(`fileHash`,`==`,uploadMeta.hash),limit(1)));let previous=null;matching.forEach(item=>{previous={id:item.id,...item.data()};});if(previous?.status===`completed`)throw new Error(`هذا الملف مرفوع ومعتمد مسبقًا.`);const existingSnap=await getDocs(query(collection(db,SALES_CHUNKS),where(`sourceUploadId`,`==`,uploadId))),existingIds=new Set();existingSnap.forEach(item=>existingIds.add(item.id));await setDoc(doc(db,IMPORTS,uploadId),{fileName:uploadMeta.name,fileHash:uploadMeta.hash,hashAlgorithm:`SHA-256`,records:uploadRows.length,pharmacies:uploadMeta.pharmacies,documents:chunks.length,status:`uploading`,startedAt:previous?.startedAt||serverNow(),updatedAt:serverNow()},{merge:true});let completed=existingIds.size;setUploadProgress(completed,chunks.length,existingIds.size?`استكمال الرفع من آخر نقطة مكتملة...`:`بدء الرفع الآمن...`);for(const chunk of chunks){if(existingIds.has(chunk.id))continue;if(uploadCancelled){await setDoc(doc(db,IMPORTS,uploadId),{status:`paused`,completedDocuments:completed,updatedAt:serverNow()},{merge:true});showBanner(`تم إيقاف الرفع عند ${completed} من ${chunks.length}. يمكنك رفع الملف نفسه لاحقًا للاستكمال.`,`info`);return;}await setDoc(doc(db,SALES_CHUNKS,chunk.id),{...chunk,sourceUploadId:uploadId,sourceFileHash:uploadMeta.hash,createdAt:serverNow(),updatedAt:serverNow()});completed+=1;setUploadProgress(completed,chunks.length,`جاري رفع البيانات بشكل آمن...`);}await syncPharmacyDirectory(uploadRows);await setDoc(doc(db,IMPORTS,uploadId),{status:`completed`,completedDocuments:chunks.length,completedAt:serverNow(),updatedAt:serverNow()},{merge:true});setUploadProgress(chunks.length,chunks.length,`اكتمل الرفع والاعتماد بنجاح`);showBanner(`تم اعتماد ${uploadRows.length.toLocaleString(`en-US`)} سجل داخل ${chunks.length.toLocaleString(`en-US`)} Document فقط.`,`success`);uploadRows=[];uploadMeta=null;fileInput.value=``;$(`preview`).innerHTML=``;await loadUploadLogs();}catch(error){console.error(error);const exhausted=error?.code===`resource-exhausted`||text(error?.message).includes(`resource-exhausted`);showBanner(exhausted?`حصة Firebase مستنفدة حاليًا. أعد رفع الملف نفسه بعد تجدد الحصة؛ سيكمل من آخر Document محفوظ دون تكرار.`:(error.message||`تعذر رفع الملف.`),`error`);}finally{uploadInProgress=false;$(`cancelUpload`).disabled=true;button.disabled=!uploadRows.length;fileInput.disabled=false;$(`salesMappingFile`).disabled=false;}}
 async function loadUploadLogs(){const snap=await getDocs(query(collection(db,IMPORTS),orderBy(`updatedAt`,`desc`),limit(50))),rows=[];snap.forEach(item=>rows.push({id:item.id,...item.data()}));const labels={completed:`مكتمل`,uploading:`قيد الرفع`,paused:`متوقف مؤقتًا`};$(`uploadLogs`).innerHTML=rows.length?`<div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الملف</th><th>السجلات</th><th>Documents</th><th>الحالة</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${dateText(row.completedAt||row.updatedAt||row.createdAt||row.startedAt)}</td><td>${escapeHtml(row.fileName)}</td><td>${number(row.records).toLocaleString(`en-US`)}</td><td>${number(row.completedDocuments||row.documents).toLocaleString(`en-US`)}</td><td><span class="status ${row.status===`completed`?`approved_for_export`:`pending_returns_manager`}">${labels[row.status]||`مكتمل قديم`}</span></td></tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا توجد ملفات مرفوعة.</div>`;}
 let adminUsers = [];
 
@@ -752,14 +802,21 @@ async function initAdmin(){
         downloadTemplate();
     }
     document.querySelectorAll('#downloadTemplate, #downloadTemplateCard').forEach(button => button.onclick = handleTemplateDownload);
-    // Access pilot: keep the upload and ledger controls disabled until business rules are tested.
-    if (document.body.dataset.accessPilot === `true`) return;
-    $(`rebuildAllocations`)?.addEventListener(`click`,rebuildAllocationLedger);
-    await checkAllocationLedgerStatus();
+    // Historical import only; leave the reservation ledger closed.
     if(typeof XLSX===`undefined`)showBanner(`مكتبة Excel غير محملة؛ إدارة المستخدمين تعمل لكن رفع Excel غير متاح حالياً.`,`error`);
     else{
         $(`downloadTemplate`).onclick=downloadTemplate;
-        $(`salesFile`).onchange=event=>event.target.files[0]&&parseSales(event.target.files[0]);
+        $(`salesFile`).onchange=async event=>{
+            const input=event.target, file=input.files[0];
+            uploadRows=[]; uploadMeta=null; $(`preview`).replaceChildren(); $(`commitSales`).disabled=true;
+            if(!file)return;
+            input.disabled=true;
+            try{
+                if(!/\.xlsx$/i.test(file.name))throw new Error('اختر ملف XLSX.');
+                await parseSales(file);
+            } catch(error){showBanner(error.message||'تعذرت قراءة الملف.','error');}
+            finally{input.disabled=false;}
+        };
         $(`commitSales`).onclick=commitSales;
         $(`cancelUpload`).onclick=()=>{uploadCancelled=true;$(`cancelUpload`).disabled=true;$(`uploadProgressLabel`).textContent=`سيتم الإيقاف بعد اكتمال الـDocument الحالي...`;};
         window.addEventListener(`beforeunload`,event=>{if(uploadInProgress){event.preventDefault();event.returnValue=``;}});

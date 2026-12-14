@@ -9,7 +9,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=20260922_p1_v6">
 </head>
-<body data-page="admin" data-access-pilot="true">
+<body data-page="admin">
 <div class="shell">
     <header class="topbar">
         <div class="brand"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="Dar Al Dawaa"><div><h1>إدارة نظام المرتجعات</h1><p>إدارة الدخول بحساب Google</p></div></div>
@@ -52,11 +52,21 @@
         <div class="title-row"><div><h2 id="salesTemplateTitle">قالب المبيعات التاريخية</h2>
         <p>عبي بياناتك في ورقة Sales. ورقة Example فيها سطر وهمي للتوضيح، ما تنسخه على Sales.</p></div>
         <button type="button" id="downloadTemplateCard" class="btn secondary">تنزيل قالب Excel</button></div>
-        <p>استخدم YYYY-MM-DD للتواريخ، وخلي الأكواد وأرقام الفواتير كنص إذا بتبدأ بصفر. حط 0 للبونص إذا ما في بونص.</p>
-        <p class="muted">القالب متاح للتجهيز. رفع المبيعات إلى النظام غير مفعل حاليا.</p>
+        <p>تاريخ البيع يقبل DD-MM-YYYY أو YYYY-MM-DD أو خلية تاريخ Excel. خلي كود الصيدلية ورقم الفاتورة كنص إذا بيبدأوا بصفر، وحط 0 للبونص إذا ما في بونص.</p>
+        <p class="muted">الرفع متاح للـAdmin فقط. دورة المرتجعات غير مفعلة بعد.</p>
     </section>
 
+<section class="card">
+    <div class="title-row"><div><h2>رفع المبيعات التاريخية</h2><p>اختار ملف XLSX، راجع المعاينة، وبعدها اعتمد الرفع. الملف نفسه ما بينحسب مرتين.</p></div></div>
+    <div class="title-row"><div><h3>ملف الربط</h3><p>ورقة Supervisors تربط المندوب بالمشرف، وورقة Products تربط اسم الصنف بكوده. النموذج القديم بعناوينه الكاملة يبقى مقبولا.</p></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
+    <div class="field"><label for="salesMappingFile">ملف الربط XLSX</label><input id="salesMappingFile" type="file" accept=".xlsx"><p id="salesMappingStatus" aria-live="polite"></p></div>
+    <div class="field"><label for="salesFile">ملف المبيعات</label><input type="file" id="salesFile" accept=".xlsx"></div>
+    <div id="preview" aria-live="polite"></div>
+    <div class="actions"><button type="button" id="commitSales" class="btn primary" disabled>اعتماد الرفع</button><button type="button" id="cancelUpload" class="btn secondary" disabled>إيقاف مؤقت</button></div>
+    <div id="uploadProgress" class="hidden"><div id="uploadProgressLabel" aria-live="polite"></div><div id="uploadProgressCount"></div><div class="upload-progress-track"><div id="uploadProgressBar" class="upload-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div></div></div>
+</section>
+<section class="card"><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
 </div>
-<script type="module" src="app.js?v=google-access-template-2"></script>
+<script type="module" src="app.js?v=admin-sales-chunks-2"></script>
 </body>
 </html>
