@@ -1,3 +1,4 @@
+import { batchSelectionKey, batchConflictMessage } from './staging/batch-selection.mjs';
 import { db, collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
 import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js?v=staff-scope-stage-1';
 
@@ -314,11 +315,21 @@ function addLine(prefill = null) {
     if (!selectedPharmacy) return showBanner(`اختر الصيدلية أولًا.`, `error`);
     const products = productOptions();
     const line = document.createElement(`div`); line.className = `line`;
-    line.innerHTML = `<div><label>الصنف</label><select class="product"><option value="">اختر الصنف</option>${products.map(row => `<option value="${escapeHtml(normalize(row.code || row.name))}">${escapeHtml(row.name)}</option>`).join(``)}</select></div><div><label>Batch / رقم الفاتورة</label><select class="batch" disabled><option value="">اختر</option></select></div><div><label>تاريخ الانتهاء</label><div class="readonly expiry">-</div></div><div><label>إجمالي المرتجع</label><input class="qty" type="number" min="1" step="1" value="1"></div><div><label>&nbsp;</label><button class="btn danger remove"><i class="ph ph-trash"></i></button></div>`;
+    line.innerHTML = `<div><label>الصنف</label><select class="product"><option value="">اختر الصنف</option>${products.map(row => `<option value="${escapeHtml(normalize(row.code || row.name))}">${escapeHtml(row.name)}</option>`).join(``)}</select></div><div><label>Batch / رقم الفاتورة</label><select class="batch" disabled><option value="">اختر</option></select><small class="batch-warning" role="status"></small></div><div><label>تاريخ الانتهاء</label><div class="readonly expiry">-</div></div><div><label>إجمالي المرتجع</label><input class="qty" type="number" min="1" step="1" value="1"></div><div><label>&nbsp;</label><button class="btn danger remove"><i class="ph ph-trash"></i></button></div>`;
     const product = line.querySelector(`.product`), batch = line.querySelector(`.batch`), expiry = line.querySelector(`.expiry`), qty = line.querySelector(`.qty`);
     const populate = () => { const rows = salesForProduct(product.value); batch.innerHTML = `<option value="">اختر</option>${rows.map(row => `<option value="${row.id}">${escapeHtml(row.batch)} — فاتورة ${escapeHtml(row.invoiceNumber)}</option>`).join(``)}`; batch.disabled = rows.length === 0; };
     const sync = () => { const sale = salesById.get(batch.value); expiry.textContent = sale?.expiryDate || `-`; qty.max = sale?.availableReturnQty || 0; updateTotal(); };
-    product.onchange = () => { populate(); batch.value = ``; sync(); }; batch.onchange = sync; qty.oninput = updateTotal; line.querySelector(`.remove`).onclick = () => { line.remove(); updateTotal(); };
+    const warn = line.querySelector('.batch-warning');
+    const selectedBatchSales = () => [...$('returnLines').querySelectorAll('.line')]
+        .filter(other => other !== line).map(other => salesById.get(other.querySelector('.batch').value));
+    product.onchange = () => { warn.textContent=''; populate(); batch.value = ``; sync(); };
+    batch.onchange = () => {
+        const sale = salesById.get(batch.value), message = batchConflictMessage(sale, selectedBatchSales());
+        warn.textContent=message;
+        if(message){batch.value='';batch._searchCombobox?.sync();}
+        sync();
+    };
+    qty.oninput = updateTotal; line.querySelector(`.remove`).onclick = () => { line.remove(); updateTotal(); };
     $(`returnLines`).appendChild(line);
     enhanceCombobox(product, { placeholder: `اكتب اسم الصنف...` }); enhanceCombobox(batch, { placeholder: `ابحث بالـBatch أو الفاتورة...` });
     if (prefill) { product.value = normalize(prefill.productCode || prefill.productName); populate(); batch.value = prefill.saleId; qty.value = number(prefill.totalReturnQty); sync(); product._searchCombobox.sync(); batch._searchCombobox.sync(); }
@@ -328,10 +339,13 @@ function addLine(prefill = null) {
 function collectRepLines() {
     const returnType = text($(`returnType`).value);
     if (![`good`, `expired`].includes(returnType)) throw new Error(`اختر نوع المرتجع: بضاعة جيدة أو Expired.`);
-    const items = [], totals = new Map();
+    const items = [], totals = new Map(), batches = new Set();
     document.querySelectorAll(`.line`).forEach((line, index) => {
         const sale = salesById.get(line.querySelector(`.batch`).value), qty = number(line.querySelector(`.qty`).value);
         if (!sale || qty <= 0 || !Number.isInteger(qty)) throw new Error(`أكمل بيانات السطر ${index + 1}.`);
+        const key=batchSelectionKey(sale);
+        if(key&&batches.has(key))throw new Error(`هاد الباتش موجود بالطلب. عدل كمية السطر الموجود.`);
+        if(key)batches.add(key);
         totals.set(sale.id, (totals.get(sale.id) || 0) + qty);
         items.push({ saleId: sale.id, invoiceNumber: sale.invoiceNumber, saleDate: sale.saleDate || ``, productCode: sale.productCode, productName: sale.productName, batch: sale.batch, expiryDate: sale.expiryDate, totalReturnQty: qty, paidReturnQty: null, bonusReturnQty: null, originalSoldQty: number(sale.soldQty), originalBonusQty: number(sale.bonusQty), unitPrice: number(sale.unitPrice), reason: returnType, lineValue: qty * number(sale.unitPrice) });
     });

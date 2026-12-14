@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {batchSelectionKey,batchConflictMessage} from '../staging/batch-selection.mjs';
+const pick=(productName,batch,id='1')=>({productName,batch,id});
+const list=[pick('Product Z','0007')];
+assert.match(batchConflictMessage(pick(' product  z ','0007','2'),list),/الباتش موجود/);
+assert.equal(batchConflictMessage(pick('Product Z','0008'),list),'');
+assert.equal(batchConflictMessage(pick('Product A','0007'),list),'');
+assert.notEqual(batchSelectionKey(pick('Product Z','7')),batchSelectionKey(pick('Product Z','0007')));
+assert.equal(batchConflictMessage(undefined,list),'');
+console.log('PASS: inline duplicate helper ignores invoice ID, permits distinct batches and keeps leading zeros');
