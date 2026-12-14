@@ -11,6 +11,7 @@ const errors={
  'unauthorized-transition':'الطلب مش في عهدتك للموافقة.', 'out-of-scope':'الصيدلية مش ضمن نطاق هالحساب.',
  'invalid-quantity':'أدخل كمية صحيحة أكبر من صفر.', 'invalid-split':'مجموع المدفوع والبونص لازم يساوي كمية السطر.',
  'same-day-price-order-unavailable':'في أكثر من سعر بيع في نفس اليوم، والترتيب مش متاح. بدها مراجعة مالية.',
+ 'quantity-exceeds-available-split':'التقسيم المختار يتجاوز المدفوع أو البونص المتبقي. عدل التقسيم.',
  'reason-required':'سبب الإعادة مطلوب.', 'stale-request':'الطلب تغير. حدث القائمة وجرب مرة تانية.'
 };
 function notice(value,error=false){$('message').textContent=value;$('message').classList.toggle('error',error);}
@@ -51,14 +52,14 @@ async function refresh(){
  const q=$('queue');q.replaceChildren();
  if(!claims.length)q.append(node('p','ما في طلبات لهالدور حاليا.','empty'));
  for(const c of claims){
-  const card=node('article','','item'), list=node('ul');
+  const card=node('article','','item'), list=node('ul'), financeInputs=[];
   card.append(node('h3','صيدلية '+c.pharmacyCode),node('span',statusLabels[c.status]||c.status,'pill'));
   for(const x of c.lines)list.append(node('li',x.itemName+' | الباتش '+x.batch+' | الكمية '+x.quantity+(x.expiryDates?.length?' | الانتهاء '+x.expiryDates.join('، '):'')));
   card.append(list);
   if(role==='finance'&&c.status==='pending_finance'){
    c.lines.forEach((x,i)=>{
     const controls=node('div','','actions'), paid=node('input');paid.type='number';paid.min='0';paid.max=String(x.quantity);paid.value=String(x.quantity);
-    paid.setAttribute('aria-label','الكمية المدفوعة للباتش '+x.batch);const result=node('p','');
+    paid.setAttribute('aria-label','الكمية المدفوعة للباتش '+x.batch);financeInputs.push(paid);const result=node('p','');
     controls.append(node('label','تسعير '+x.batch+' · المدفوع'),paid,button('احسب تقدير السعر',async()=>{
       result.textContent='';
       const quote=await api('/api/returns/'+c.id+'/quote',{line:i,paid:paid.valueAsNumber,bonus:x.quantity-paid.valueAsNumber});
@@ -73,7 +74,11 @@ async function refresh(){
    }));
    else{
     actions.append(button('اعتماد المرحلة',async b=>{
-     b.disabled=true;try{await api('/api/returns/'+c.id+'/review',{action:'approve',revision:c.revision});await refresh();notice('تم اعتماد المرحلة.');}finally{b.disabled=false;}
+     b.disabled=true;try{
+      const splits=financeInputs.map((input,i)=>({paid:input.valueAsNumber,bonus:c.lines[i].quantity-input.valueAsNumber}));
+      await api('/api/returns/'+c.id+'/review',{action:'approve',revision:c.revision,...(role==='finance'?{splits}:{})});
+      await refresh();notice('تم اعتماد المرحلة.');
+     }finally{b.disabled=false;}
     },''));
     const reason=node('input');reason.placeholder='سبب الإعادة';reason.setAttribute('aria-label','سبب الإعادة');reason.maxLength=500;
     actions.append(reason,button('إعادة للتعديل',async()=>{await api('/api/returns/'+c.id+'/review',{action:'return',revision:c.revision,reason:reason.value});await refresh();notice('تمت الإعادة للتعديل.');}));

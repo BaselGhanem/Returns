@@ -99,7 +99,7 @@ const reviewRoutes=Object.freeze({
     returned_to_returns_manager:{role:'returns_manager',approve:'pending_supervisor',return:'returned_to_rep'},
     pending_supervisor:{role:'supervisor',approve:'pending_market_manager',return:'returned_to_returns_manager'},
     pending_market_manager:{role:'market_manager',approve:'pending_finance',return:'returned_to_returns_manager'},
-    pending_finance:{role:'finance',approve:'approved_for_export',return:'returned_to_returns_manager'},
+    pending_finance:{role:'finance',return:'returned_to_returns_manager'},
     returned_to_rep:{role:'representative',resubmit:'pending_returns_manager'}
 });
 

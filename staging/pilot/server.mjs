@@ -6,6 +6,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, doc, getDocs, getDoc, setDoc } from 'firebase/firestore';
 import { aggregateCompletedPurchases, batchAssignmentId, submitBatchClaim, reviewBatchClaim } from '../batch-eligibility.mjs';
 import { priceLatestFirst } from '../latest-sale-pricing.mjs';
+import { finalizeBatchFinance } from '../batch-finance.mjs';
 
 const staff=[
  ['rep-a','representative','مندوب تجريبي','rep-a'],['rep-b','representative','مندوب فريق ثاني','rep-b'],
@@ -62,7 +63,10 @@ export async function launchPilot({port=0}={}){
   await Promise.all([
    ...staff.map(u=>setDoc(doc(db,'returns_access',u.email),{role:u.role,scopeKey:u.scopeKey,boundUid:u.uid,active:true})),
    ...pharmacies.map(p=>setDoc(doc(db,'stage_batch_assignments',batchAssignmentId(p.code)),p)),
-   ...groups.map(p=>setDoc(doc(db,'stage_batch_purchases',p.id),p))
+   ...groups.flatMap(p=>[
+     setDoc(doc(db,'stage_batch_purchases',p.id),p),
+     setDoc(doc(db,'stage_finance_price_sources',p.id),{pharmacyCode:p.pharmacyCode,itemName:p.itemName,batch:p.batch,sales:purchases.filter(x=>x.pharmacyCode===p.pharmacyCode&&x.itemName===p.itemName&&x.batch===p.batch)})
+   ])
   ]);
  });
  const sessions=new Map(),files={
@@ -108,12 +112,14 @@ export async function launchPilot({port=0}={}){
     const match=path.match(/^\/api\/returns\/([a-zA-Z0-9_-]{1,140})\/(review|quote)$/);
     if(req.method!=='POST'||!match)return missing('not-found');
     const [,id,action]=match,b=await body(req);
+    if(action==='review'&&actor.role==='finance'&&b.action==='approve')return finalizeBatchFinance(db,actor,{requestId:id,revision:b.revision,splits:b.splits});
     if(action==='review')return reviewBatchClaim(db,actor,{requestId:id,revision:b.revision,action:b.action,reason:b.reason});
     const row=(await getDoc(doc(db,'stage_batch_claims',id))).data();
     if(!row||!visible(actor,row)||actor.role!=='finance'||row.status!=='pending_finance')return missing('unauthorized');
     const line=Number.isInteger(b.line)?row.lines[b.line]:null;
     if(!line||!Number.isSafeInteger(b.paid)||!Number.isSafeInteger(b.bonus)||b.paid<0||b.bonus<0||b.paid+b.bonus!==line.quantity)return missing('invalid-split');
-    return priceLatestFirst(purchases,{pharmacyCode:row.pharmacyCode,itemName:line.itemName,batch:line.batch,paidQty:b.paid,bonusQty:b.bonus});
+    const used=(await getDoc(doc(db,'stage_finance_allocations',line.purchaseId))).data()?.used||[];
+    return priceLatestFirst(purchases,{pharmacyCode:row.pharmacyCode,itemName:line.itemName,batch:line.batch,paidQty:b.paid,bonusQty:b.bonus,used});
     })();
    });
    json(res,200,result);

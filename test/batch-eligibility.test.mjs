@@ -45,8 +45,8 @@ try{
   await assert.rejects(()=>review('bad-lead',1),{code:'unauthorized-transition'});
   assert.equal((await review('lead',1)).status,'pending_market_manager');
   assert.equal((await review('market',2)).status,'pending_finance');
-  assert.equal((await review('finance',3)).status,'approved_for_export');
-  assert.equal((await getDocs(collection(db,'stage_batch_claims','both','events'))).size,5);
+  await assert.rejects(()=>review('finance',3),{code:'unauthorized-transition'}); // approval must use the atomic pricing transaction
+  assert.equal((await getDocs(collection(db,'stage_batch_claims','both','events'))).size,4);
  });
  console.log('PASS: exact pharmacy/item/batch; sums across sales; duplicate rows and repeat requests; same item across batches; expiry allowed; uncompleted imports excluded; atomic multi-line concurrency.');
 }finally{await env.cleanup();}

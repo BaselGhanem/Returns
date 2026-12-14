@@ -38,6 +38,8 @@ try{
  const quote=await go('/api/returns/pilot-demo/quote',{line,paid:6,bonus:0});
  assert.equal(quote.status,200);assert.equal(quote.data.total,'24.1');
  assert.deepEqual(quote.data.allocations.map(v=>v.paid),[5,1]);
- await review('approved_for_export',3);
+ const current=(await go('/api/returns')).data[0];
+ const posted=await go('/api/returns/pilot-demo/review',{action:'approve',revision:3,splits:current.lines.map(v=>({paid:v.quantity,bonus:0}))});
+ assert.equal(posted.status,200);assert.equal(posted.data.status,'approved_for_export');assert.equal(posted.data.total,'32.1');
  console.log('PASS: interface assets, account scope, duplicate alert, two batches, five-role journey, latest-first finance quote and final approval.');
 }finally{await p.close();}
