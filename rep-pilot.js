@@ -1,9 +1,11 @@
+import {enhanceCombobox} from './returns-combobox.mjs';
 import {auth, db, doc, getDocFromServer} from './firebase.js';
 import {logoutReturns, requireReturnsAuth} from './auth.js';
 import {createScopedReader,filterRows} from './staging/rep-pilot-view.mjs';
 const by=id=>document.getElementById(id);
 const select=by('pilotPharmacy'), search=by('pilotSearch'), status=by('pilotStatus'), results=by('pilotResults');
 const body=by('pilotRows'),more=by('pilotMore'),exit=by('pilotExit'),identity=by('pilotIdentity'),name=by('pilotName');
+enhanceCombobox(select,{placeholder:'اكتب اسم الصيدلية أو كودها...'});
 let rows=[],version=0,shown=40, sessionUser=null;
 const get=async (...path)=>{
   const snap=await getDocFromServer(doc(db,...path));

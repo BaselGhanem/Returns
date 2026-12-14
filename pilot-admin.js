@@ -1,3 +1,4 @@
+import {enhanceCombobox} from './returns-combobox.mjs';
 import {db,doc,collection,where,query,limit,getDocFromServer,orderBy,documentId,startAfter,runTransaction,serverTimestamp} from './firebase.js';
 import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
 import {requireReturnsAuth} from './auth.js';
@@ -7,6 +8,7 @@ import {stagePilot} from './staging/spark-pilot-index.mjs';
 const get=id=>document.getElementById(id),status=get('status');
 const controls=['scope','prepare','stage','activate','revoke'].map(get);
 const imports=get('imports'), pharmacy=get('pharmacy');
+enhanceCombobox(pharmacy,{placeholder:'اكتب اسم الصيدلية أو كودها...'});
 const budget=850; // explicit temporary admin scan cap; uploads, reservations and billing unchanged.
 const store=createPilotFirestore(db,{doc,collection,where,query,orderBy,documentId,startAfter,limit,getDocsFromServer,getDocFromServer,runTransaction,serverTimestamp});
 async function prepareScopedPilot(spec, read, progress, digest = async value =>

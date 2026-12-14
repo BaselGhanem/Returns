@@ -1,8 +1,10 @@
+import {enhanceCombobox} from './returns-combobox.mjs';
+import {createScopedReader} from './staging/rep-pilot-view.mjs';
 import {validateResume,uploadErrorStage} from './sales-upload-resume.mjs';
 import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
 import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
 import {decodeSalesMapping, encodeSalesMapping, saveSalesMapping} from './shared-sales-mapping.mjs';
-import { db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, documentId, limit, startAfter, serverTimestamp } from './firebase.js';
+import { auth, db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, documentId, limit, startAfter, serverTimestamp } from './firebase.js';
 import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
@@ -51,39 +53,6 @@ let currentAccess = null;
 const actorName = () => text(currentAccess?.displayName || currentAccess?.role || `النظام`);
 
 function showBanner(message, type = `info`) { const banner = $(`banner`); if (!banner) return; banner.className = `banner show ${type}`; banner.textContent = message; window.scrollTo({ top: 0, behavior: `smooth` }); }
-function enhanceCombobox(select, config = {}) {
-    if (!select || select._searchCombobox) { select?._searchCombobox?.sync(); return select?._searchCombobox; }
-    const host = document.createElement(`div`); host.className = `search-combobox`; host.innerHTML = `<div class="combobox-control"><input type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off"><button type="button" tabindex="-1" aria-label="فتح القائمة"><i class="ph ph-caret-down"></i></button></div><div class="combobox-menu" role="listbox"></div>`;
-    select.insertAdjacentElement(`afterend`, host); select.classList.add(`native-combobox-select`);
-    const input = host.querySelector(`input`), toggle = host.querySelector(`button`), menu = host.querySelector(`.combobox-menu`); let activeIndex = -1, openState = false;
-    const options = () => [...select.options].filter(option => option.value !== `` && !option.disabled);
-    const selectedText = () => select.selectedOptions[0]?.textContent?.trim() || ``;
-    const close = () => { openState = false; activeIndex = -1; host.classList.remove(`open`); input.setAttribute(`aria-expanded`, `false`); };
-    const choose = option => { select.value = option.value; input.value = option.textContent.trim(); input.dataset.selectedText = input.value; select.dispatchEvent(new Event(`change`, { bubbles: true })); close(); };
-    const render = (queryText = ``, showAll = false) => {
-        const queryValue = normalize(showAll ? `` : queryText); const matches = options().filter(option => !queryValue || normalize(option.textContent).includes(queryValue)); activeIndex = Math.min(activeIndex, matches.length - 1);
-        menu.innerHTML = matches.length ? matches.map((option, index) => `<button type="button" role="option" data-value="${escapeHtml(option.value)}" class="combobox-option ${index === activeIndex ? `active` : ``}"><span>${escapeHtml(option.textContent.trim())}</span><i class="ph ph-check"></i></button>`).join(``) : `<div class="combobox-empty"><i class="ph ph-magnifying-glass"></i><span>لا توجد نتائج مطابقة</span></div>`;
-        menu.querySelectorAll(`.combobox-option`).forEach(button => button.onmousedown = event => { event.preventDefault(); const option = options().find(item => item.value === button.dataset.value); if (option) choose(option); });
-        openState = true; host.classList.add(`open`); input.setAttribute(`aria-expanded`, `true`);
-    };
-    const sync = () => { input.disabled = select.disabled; host.classList.toggle(`disabled`, select.disabled); input.placeholder = config.placeholder || select.options[0]?.textContent?.trim() || `اكتب للبحث...`; if (select.value) { input.value = selectedText(); input.dataset.selectedText = input.value; } else if (document.activeElement !== input) { input.value = ``; input.dataset.selectedText = ``; } if (openState) render(input.value, false); };
-    input.onfocus = () => { if (!input.disabled) render(``, true); };
-    input.oninput = () => { if (input.value !== input.dataset.selectedText) select.value = ``; render(input.value, false); };
-    input.onkeydown = event => {
-        const buttons = [...menu.querySelectorAll(`.combobox-option`)];
-        if (event.key === `ArrowDown`) { event.preventDefault(); if (!openState) render(``, true); activeIndex = Math.min(activeIndex + 1, buttons.length - 1); }
-        else if (event.key === `ArrowUp`) { event.preventDefault(); activeIndex = Math.max(activeIndex - 1, 0); }
-        else if (event.key === `Enter` && openState && activeIndex >= 0) { event.preventDefault(); buttons[activeIndex]?.dispatchEvent(new MouseEvent(`mousedown`, { bubbles: true })); return; }
-        else if (event.key === `Escape`) { close(); return; } else return;
-        buttons.forEach((button, index) => button.classList.toggle(`active`, index === activeIndex)); buttons[activeIndex]?.scrollIntoView({ block: `nearest` });
-    };
-    toggle.onclick = () => { if (!input.disabled) { const wasOpen = openState; input.focus(); wasOpen ? close() : render(``, true); } };
-    input.onblur = () => setTimeout(() => { if (!host.matches(`:hover`)) { if (!select.value) input.value = ``; close(); } }, 120);
-    const observer = new MutationObserver(sync); observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: [`disabled`, `selected`] });
-    select._searchCombobox = { sync, close, host }; sync(); return select._searchCombobox;
-}
-function closeAllComboboxes(event) { document.querySelectorAll(`.search-combobox.open`).forEach(host => { if (!host.contains(event.target)) host.previousElementSibling?._searchCombobox?.close(); }); }
-document.addEventListener(`mousedown`, closeAllComboboxes);
 function audit(action, role, details = ``) { return { action, role, actor: actorName(), actorUid: text(currentAccess?.uid), details: text(details) }; }
 function auditLabel(entry = {}) {
     const labels = { rerouted: `نقل المرتجع`, finance_approved: `إنهاء مراجعة المالية`, finance_returned: `إعادة من المالية`, created: `إنشاء المرتجع`, resubmitted: `إعادة إرسال من المندوب`, returned_to_rep: `إعادة للمندوب`, split_completed: `فصل الكمية والبونص`, supervisor_edited: `تعديل المشرف`, supervisor_approved: `موافقة المشرف`, supervisor_returned: `إعادة من المشرف`, market_edited: `تعديل مدير السوق`, market_approved: `اعتماد مدير السوق`, market_returned: `رفض/إعادة من مدير السوق`, returns_manager_reworked: `إعادة تدقيق رئيس قسم الطلبيات`, exported: `تم سحب المرتجع`, deleted: `حذف المرتجع` }; return labels[entry.action] || entry.action;
@@ -275,7 +244,7 @@ let editingId = ``;
 async function loadRepPharmacies() {
     const snap = await getDocs(query(collection(db, PHARMACIES), where(`repKey`, `==`, normalize(repName))));
     const rows = []; snap.forEach(item => rows.push({ id: item.id, ...item.data() })); rows.sort((a, b) => text(a.pharmacyName).localeCompare(text(b.pharmacyName), `ar`));
-    $(`pharmacySelect`).innerHTML = `<option value="">اختر الصيدلية</option>${rows.map(row => `<option value="${escapeHtml(row.id)}">${escapeHtml(row.pharmacyName)}</option>`).join(``)}`;
+    $(`pharmacySelect`).innerHTML = `<option value="">اختر الصيدلية</option>${rows.map(row => `<option value="${escapeHtml(row.id)}" data-search="${escapeHtml(row.pharmacyCode)}">${escapeHtml(row.pharmacyName)}</option>`).join(``)}`;
     $(`pharmacySelect`)._rows = rows;
 }
 
@@ -313,12 +282,15 @@ function productOptions() {
     return [...map.values()].sort((a, b) => text(a.name).localeCompare(text(b.name), `ar`));
 }
 function salesForProduct(key) { return pharmacySales.filter(row => normalize(row.productCode || row.productName) === key && row.availableReturnQty > 0); }
-function updateTotal() { /* Monetary estimates are intentionally not rendered for representatives. */ }
+function updateTotal(){
+ const total=[...$ ('returnLines')?.querySelectorAll('.line .qty')||[]].reduce((n,input)=>n+Math.max(0,Number(input.value)||0),0);
+ if($('repTotalQty'))$('repTotalQty').textContent=total.toLocaleString('en-US');
+}
 function addLine(prefill = null) {
     if (!selectedPharmacy) return showBanner(`اختر الصيدلية أولًا.`, `error`);
     const products = productOptions();
     const line = document.createElement(`div`); line.className = `line`;
-    line.innerHTML = `<div><label>الصنف</label><select class="product"><option value="">اختر الصنف</option>${products.map(row => `<option value="${escapeHtml(normalize(row.code || row.name))}">${escapeHtml(row.name)}</option>`).join(``)}</select></div><div><label>Batch / رقم الفاتورة</label><select class="batch" disabled><option value="">اختر</option></select></div><div><label>تاريخ الانتهاء</label><div class="readonly expiry">-</div></div><div><label>إجمالي المرتجع</label><input class="qty" type="number" min="1" step="1" value="1"></div><div><label>&nbsp;</label><button class="btn danger remove"><i class="ph ph-trash"></i></button></div>`;
+    line.innerHTML = `<div><label>الصنف</label><select class="product"><option value="">اختر الصنف</option>${products.map(row => `<option value="${escapeHtml(normalize(row.code || row.name))}" data-search="${escapeHtml(row.code)}">${escapeHtml(row.name)}</option>`).join(``)}</select></div><div><label>Batch / رقم الفاتورة</label><select class="batch" disabled><option value="">اختر</option></select></div><div><label>تاريخ الانتهاء</label><div class="readonly expiry">-</div></div><div><label>إجمالي المرتجع</label><input class="qty" type="number" min="1" step="1" value="1"></div><div><label>&nbsp;</label><button class="btn danger remove"><i class="ph ph-trash"></i></button></div>`;
     const product = line.querySelector(`.product`), batch = line.querySelector(`.batch`), expiry = line.querySelector(`.expiry`), qty = line.querySelector(`.qty`);
     const populate = () => { const rows = salesForProduct(product.value); batch.innerHTML = `<option value="">اختر</option>${rows.map(row => `<option value="${row.id}">${escapeHtml(row.batch)} — فاتورة ${escapeHtml(row.invoiceNumber)}</option>`).join(``)}`; batch.disabled = rows.length === 0; };
     const sync = () => { const sale = salesById.get(batch.value); expiry.textContent = sale?.expiryDate || `-`; qty.max = sale?.availableReturnQty || 0; updateTotal(); };
@@ -391,26 +363,70 @@ async function editRepReturn(row) {
 }
 function switchRepTab(tab) { $(`newPanel`).classList.toggle(`hidden`, tab !== `new`); $(`historyPanel`).classList.toggle(`hidden`, tab !== `history`); document.querySelectorAll(`[data-tab]`).forEach(button => button.classList.toggle(`active`, button.dataset.tab === tab)); if (tab === `history`) loadRepHistory(); }
 async function initRep() {
-    currentAccess = await requireReturnsAuth([`representative`]);
-    if (!currentAccess) { location.replace(`login.html`); return; }
-    repName = text(currentAccess.displayName);
-    $(`pageIdentity`).textContent = repName;
-    await loadRepPharmacies();
-    enhanceCombobox($(`pharmacySelect`), { placeholder: `اختر الصيدلية...` });
-    enhanceCombobox($(`returnType`), { placeholder: `اختر نوع المرتجع للسند كاملًا...` });
-    $(`pharmacySelect`).onchange = async event => {
-        const rows = $(`pharmacySelect`)._rows || [];
-        selectedPharmacy = rows.find(row => row.id === event.target.value) || null;
-        $(`returnLines`).innerHTML = ``;
-        if (!selectedPharmacy) return;
-        $(`pageIdentity`).textContent = `${repName} — ${selectedPharmacy.pharmacyName}`;
-        await loadPharmacySales();
-        addLine();
-    };
-    $(`addLine`).onclick = () => addLine();
-    $(`submitReturn`).onclick = submitRepReturn;
-    document.querySelectorAll(`[data-tab]`).forEach(button => button.onclick = () => switchRepTab(button.dataset.tab));
-    document.querySelectorAll(`[data-logout]`).forEach(button => button.onclick = async event => { event.preventDefault(); await logoutReturns(); location.replace(`login.html`); });
+ const access=await requireReturnsAuth(['representative']);
+ if(!access){location.replace('login.html');return;}
+ currentAccess=access;repName=text(access.displayName);
+ $('pageIdentity').textContent=repName;
+ const pharmacy=$('pharmacySelect'),type=$('returnType'),add=$('addLine'),submit=$('submitReturn'),change=$('switchReturnPharmacy');
+ const suggest=enhanceCombobox(pharmacy,{placeholder:'اكتب اسم الصيدلية أو كودها...'});
+ enhanceCombobox(type,{placeholder:'اكتب نوع المرتجع...'});
+ const showClosed=()=>{
+  pharmacy.disabled=true;type.disabled=true;add.disabled=true;submit.disabled=true;
+  $('repClosedNotice')?.classList.remove('hidden');$('repFooterStatus').textContent='الإرسال الفعلي غير متاح.';
+ };
+ change?.addEventListener('click',()=>suggest?.host.querySelector('input')?.focus());
+ let closed=false;
+ try{await loadRepPharmacies();}
+ catch(error){if(error.code==='permission-denied'){showClosed();closed=true;}else throw error;}
+ if(closed){
+  try{
+   const server=async (...path)=>{const value=await getDocFromServer(doc(db,...path));return value.exists()?value.data():null;};
+   const reader=createScopedReader(()=>server('returns_pilot_control','active'),(gen,id)=>server('returns_pilot_generations',gen,'pharmacies',id));
+   const pointer=await reader();
+   if(pointer.pharmacyIds.length!==1)return;
+   const pharmacyId=pointer.pharmacyIds[0],row=await reader(pharmacyId);
+   if(auth.currentUser?.uid!==access.uid)return;
+   const label=row.name+' | '+row.code;
+   pharmacy.replaceChildren(new Option('اختر الصيدلية المخصصة للمعاينة',''),new Option(label,pharmacyId));
+   pharmacy.disabled=false;change.disabled=false;
+   pharmacy.onchange=()=>{$('repPharmacyChip').textContent=pharmacy.value?row.name:'ما تم اختيار صيدلية';};
+   $('repFooterStatus').textContent='الصيدلية ظاهرة للمعاينة فقط. زر الإرسال غير مفعل.';
+   $('repPharmacyChip').textContent='معاينة فقط';
+   auth.onAuthStateChanged(user=>{
+    if(user?.uid===access.uid)return;
+    pharmacy.replaceChildren(new Option('اختر الصيدلية',''));pharmacy.disabled=true;change.disabled=true;
+    $('repPharmacyChip').textContent='معاينة فقط';$('pageIdentity').textContent='';
+   });
+  }catch{/* no pilot assigned: do not enumerate pharmacies or fall back to broad sales data */}
+  return;
+ }
+ const hasPharmacies=Boolean(pharmacy._rows?.length);
+ if(!hasPharmacies){
+  $('repFooterStatus').textContent='ما في صيدليات مرتبطة بهالحساب.';
+  $('repNoPharmacies')?.classList.remove('hidden');return;
+ }
+ pharmacy.disabled=false;type.disabled=false;change.disabled=false;
+ $('repFooterStatus').textContent='اختار الصيدلية والباتش قبل الإرسال.';
+ pharmacy.onchange=async()=>{
+  selectedPharmacy=(pharmacy._rows??[]).find(row=>row.id===pharmacy.value)||null;
+  $('returnLines').replaceChildren();updateTotal();
+  $('repPharmacyChip').textContent=selectedPharmacy?.pharmacyName||'ما تم اختيار صيدلية';
+  add.disabled=true;submit.disabled=true;
+  if(!selectedPharmacy)return;
+  pharmacy.disabled=true;change.disabled=true;
+  $('repFooterStatus').textContent='عم نحمل أصناف الصيدلية...';
+  try{
+   await loadPharmacySales();add.disabled=false;submit.disabled=false;addLine();
+   $('repFooterStatus').textContent='راجع الكمية والباتش قبل الإرسال.';
+  }catch(error){
+   if(error.code==='permission-denied')showClosed();
+   else{$('repFooterStatus').textContent='تعذر تحميل أصناف الصيدلية. جرب تختارها مرة ثانية.';showBanner('تعذر تحميل أصناف الصيدلية.','error');}
+  }finally{
+   if($('repClosedNotice')?.classList.contains('hidden')){pharmacy.disabled=false;change.disabled=false;}
+  }
+ };
+ add.onclick=()=>addLine();submit.onclick=submitRepReturn;
+ document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>switchRepTab(button.dataset.tab));
 }
 
 let reviewRows = [];
@@ -419,7 +435,7 @@ let reviewHasMore = true;
 function roleStatus() { return Object.keys(STATUS_LABELS); }
 function renderReviewShell() {
     $(`reviewRoot`).innerHTML = `<section class="card"><div class="summary"><div class="stat"><span>عدد المرتجعات المحملة</span><strong id="countStat">0</strong></div><div class="stat"><span>إجمالي الكمية</span><strong id="qtyStat">0</strong></div><div class="stat"><span>الكمية المدفوعة</span><strong id="paidStat">0</strong></div><div class="stat"><span>القيمة</span><strong id="valueStat">0.00</strong></div></div><div class="grid"><div class="field"><label>بحث داخل النتائج المحملة</label><input id="searchFilter" placeholder="الصيدلية، المندوب، الفاتورة"></div><div class="field"><label>الحالة</label><select id="statusFilter"><option value="">جميع الحالات</option></select></div><div class="field"><label>من تاريخ</label><input id="fromFilter" type="date"></div><div class="field"><label>إلى تاريخ</label><input id="toFilter" type="date"></div></div></section><section class="card"><div class="table-wrap"><table class="table"><thead><tr><th><input id="selectAll" class="check" type="checkbox"></th><th>التاريخ</th><th>المندوب / المشرف</th><th>الصيدلية</th><th>الأصناف</th><th>الكمية / البونص</th><th>القيمة</th><th>الحالة</th>${document.body.dataset.role===`returns_manager`?`<th>تم التعديل</th>`:``}<th>الإجراء</th></tr></thead><tbody id="reviewBody"></tbody></table></div><div class="pagination-actions"><small id="reviewPageInfo"></small><button id="loadMoreRows" type="button" class="btn secondary"><i class="ph ph-arrow-down"></i> تحميل المزيد</button></div></section>`;
-    [`searchFilter`,`fromFilter`,`toFilter`].forEach(id => $(id).oninput = () => { syncStatusFilterOptions(); renderReviewRows(); }); $(`statusFilter`).oninput = renderReviewRows; $(`statusFilter`).onchange = renderReviewRows; enhanceCombobox($(`statusFilter`), { placeholder: `ابحث عن الحالة...` }); $(`selectAll`).onchange = event => document.querySelectorAll(`.row-check`).forEach(box => box.checked = event.target.checked); $(`loadMoreRows`).onclick=()=>loadReviewRows(document.body.dataset.role,{append:true});
+    [`searchFilter`,`fromFilter`,`toFilter`].forEach(id => $(id).oninput = () => { syncStatusFilterOptions(); renderReviewRows(); }); $(`statusFilter`).oninput = renderReviewRows; $(`statusFilter`).onchange = renderReviewRows; enhanceCombobox($(`statusFilter`), { placeholder: `ابحث عن الحالة...`, allowEmpty:true }); $(`selectAll`).onchange = event => document.querySelectorAll(`.row-check`).forEach(box => box.checked = event.target.checked); $(`loadMoreRows`).onclick=()=>loadReviewRows(document.body.dataset.role,{append:true});
 }
 function syncStatusFilterOptions() {
     const select = $(`statusFilter`); if (!select) return;
@@ -501,6 +517,7 @@ function openDrawer(row) {
     });
     const bind=(selector,handler)=>$(`drawerContent`).querySelector(selector)?.addEventListener(`click`,handler);
     bind(`.invoice-history`,()=>loadInvoiceHistory(row));bind(`.save-split`,()=>saveSplit(row,role));bind(`.return-rep`,()=>returnRequest(row,`rep`));bind(`.return-manager`,()=>returnRequest(row,`manager`));bind(`.delete-request`,()=>deleteRequest(row));bind(`.route-request`,()=>routeRequest(row));bind(`.finance-release`,()=>releaseFinance(row));
+    enhanceCombobox($('routeTarget'),{placeholder:'ابحث عن الجهة...'});
     loadAuditEvents(row);
     if(row.status===`exported`)loadFinalBalances(row);
 }
@@ -774,7 +791,7 @@ function renderMappingDirectory(){
         if($('userId').value||$('userName').value.trim()||$('userEmail').value.trim()){
           if(!confirm('تبديل الاسم الحالي بالاسم من ملف الربط؟ ما راح ينحفظ اي تعديل من النموذج الحالي.'))return;
         }
-        resetUserForm();$('userName').value=item.name;$('userRole').value=item.role;$('userEmail').focus();
+        resetUserForm();$('userName').value=item.name;$('userRole').value=item.role;$('userRole')._searchCombobox?.sync();$('userEmail').focus();
       };
       action.append(button);
     }
@@ -811,6 +828,7 @@ function resetUserForm(){
     $(`userFormTitle`).textContent=`إضافة مستخدم`;
     $(`userEmailHint`).textContent=`أضف بريد حساب Google قبل ما يسجل الدخول.`;
     $(`cancelUserEdit`).classList.add(`hidden`);
+    $('userRole')._searchCombobox?.sync();
 }
 
 function userRoleLabel(role){ return ROLE_LABELS[role] || role; }
@@ -882,6 +900,7 @@ async function initUserManagement(){
     $(`userForm`).addEventListener(`submit`,event=>{event.preventDefault();saveAdminUser();});
     $(`cancelUserEdit`).onclick=resetUserForm;
     resetUserForm();
+    enhanceCombobox($('userRole'),{placeholder:'ابحث عن الدور...'});
     await refreshAdminUsers();
 }
 
