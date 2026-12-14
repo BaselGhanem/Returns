@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>تجربة قراءة فهرس المرتجعات</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="rep.css?v=workspace-1"><link rel="icon" href="favicon.svg"></head>
+<body class="rep-workspace"><main class="shell rep-shell">
+<header class="rep-top"><div class="rep-brand"><div><h1>تجربة فهرس المرتجعات</h1><p>للادمن | صيدلية واحدة | قراءة فقط | Spark</p></div></div><a class="btn rep-profile" href="Admin.html">رجوع الى الادارة</a></header>
+<p id="status" role="status" aria-live="polite">عم نتحقق من حساب الادمن...</p>
+<section class="rep-form" id="tool" hidden>
+<div class="rep-form-head"><h2>جهز صيدلية لحساب المندوب التجريبي</h2><p>ما في تعديل على حسابات المستخدمين او مبيعاتهم او طلباتهم. التفعيل منفصل عن التجهيز.</p></div>
+<div class="rep-section"><div class="rep-fields">
+<div class="field"><label for="email">بريد Google للمندوب</label><input id="email" type="email" autocomplete="off"></div>
+<div class="field"><label for="uid">رقم تعريف المندوب من Firebase Authentication</label><input id="uid" maxlength="128" autocomplete="off"></div>
+</div><button type="button" class="btn" id="scope">تحقق من المندوب وحمل خيارات الصيدليات</button></div>
+<div class="rep-section" id="pick" hidden>
+<div><label for="pharmacy">صيدلية واحدة</label><select id="pharmacy"></select></div>
+<fieldset><legend>الملفات المعتمدة اللي بدك تعتمدها بالفحص</legend><div id="imports"></div></fieldset>
+<p id="budget"></p><label><input type="checkbox" id="quota">راجعت استهلاك Firestore وفي مجال لقراءات الفحص</label>
+<div><button type="button" class="btn" id="prepare">جهز المعاينة محليا</button></div></div>
+<div class="rep-section" id="checks" hidden>
+<p id="result"></p><button type="button" class="btn" id="stage">احفظ المعاينة بدون تفعيل</button>
+<label><input type="checkbox" id="approve">أكد تفعيل القراءة لهالحساب ولهالصيدلية فقط</label>
+<button type="button" class="btn" id="activate" disabled>فعل القراءة</button>
+<a class="btn secondary" href="rep-pilot.html">افتح معاينة المندوب</a></div>
+<div class="rep-section"><button type="button" class="btn secondary" id="revoke">وقف المعاينة الحالية</button></div>
+</section></main><script type="module" src="pilot-admin.js?v=1"></script></body></html>
