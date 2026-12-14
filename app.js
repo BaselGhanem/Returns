@@ -1,5 +1,5 @@
 import { db, collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, limit, startAfter, serverTimestamp } from './firebase.js';
-import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
+import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js?v=staff-scope-stage-1';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
 const PHARMACIES = `returns_pharmacies`;
@@ -655,6 +655,35 @@ async function syncPharmacyDirectory(rows) {
 async function commitSales(){const button=$(`commitSales`),fileInput=$(`salesFile`);if(uploadInProgress)return;if(!uploadMeta||!uploadRows.length||uploadMeta.errors.length)return showBanner(`اختر ملفًا صالحًا أولًا.`,`error`);button.disabled=true;fileInput.disabled=true;$(`salesMappingFile`).disabled=true;$(`cancelUpload`).disabled=false;uploadCancelled=false;uploadInProgress=true;const chunks=buildSalesChunks(uploadRows,uploadMeta.hash),uploadId=`upload_${uploadMeta.hash}`;try{const matching=await getDocs(query(collection(db,IMPORTS),where(`fileHash`,`==`,uploadMeta.hash),limit(1)));let previous=null;matching.forEach(item=>{previous={id:item.id,...item.data()};});if(previous?.status===`completed`)throw new Error(`هذا الملف مرفوع ومعتمد مسبقًا.`);const existingSnap=await getDocs(query(collection(db,SALES_CHUNKS),where(`sourceUploadId`,`==`,uploadId))),existingIds=new Set();existingSnap.forEach(item=>existingIds.add(item.id));await setDoc(doc(db,IMPORTS,uploadId),{fileName:uploadMeta.name,fileHash:uploadMeta.hash,hashAlgorithm:`SHA-256`,records:uploadRows.length,pharmacies:uploadMeta.pharmacies,documents:chunks.length,status:`uploading`,startedAt:previous?.startedAt||serverNow(),updatedAt:serverNow()},{merge:true});let completed=existingIds.size;setUploadProgress(completed,chunks.length,existingIds.size?`استكمال الرفع من آخر نقطة مكتملة...`:`بدء الرفع الآمن...`);for(const chunk of chunks){if(existingIds.has(chunk.id))continue;if(uploadCancelled){await setDoc(doc(db,IMPORTS,uploadId),{status:`paused`,completedDocuments:completed,updatedAt:serverNow()},{merge:true});showBanner(`تم إيقاف الرفع عند ${completed} من ${chunks.length}. يمكنك رفع الملف نفسه لاحقًا للاستكمال.`,`info`);return;}await setDoc(doc(db,SALES_CHUNKS,chunk.id),{...chunk,sourceUploadId:uploadId,sourceFileHash:uploadMeta.hash,createdAt:serverNow(),updatedAt:serverNow()});completed+=1;setUploadProgress(completed,chunks.length,`جاري رفع البيانات بشكل آمن...`);}await syncPharmacyDirectory(uploadRows);await setDoc(doc(db,IMPORTS,uploadId),{status:`completed`,completedDocuments:chunks.length,completedAt:serverNow(),updatedAt:serverNow()},{merge:true});setUploadProgress(chunks.length,chunks.length,`اكتمل الرفع والاعتماد بنجاح`);showBanner(`تم اعتماد ${uploadRows.length.toLocaleString(`en-US`)} سجل داخل ${chunks.length.toLocaleString(`en-US`)} Document فقط.`,`success`);uploadRows=[];uploadMeta=null;fileInput.value=``;$(`preview`).innerHTML=``;await loadUploadLogs();}catch(error){console.error(error);const exhausted=error?.code===`resource-exhausted`||text(error?.message).includes(`resource-exhausted`);showBanner(exhausted?`حصة Firebase مستنفدة حاليًا. أعد رفع الملف نفسه بعد تجدد الحصة؛ سيكمل من آخر Document محفوظ دون تكرار.`:(error.message||`تعذر رفع الملف.`),`error`);}finally{uploadInProgress=false;$(`cancelUpload`).disabled=true;button.disabled=!uploadRows.length;fileInput.disabled=false;$(`salesMappingFile`).disabled=false;}}
 async function loadUploadLogs(){const snap=await getDocs(query(collection(db,IMPORTS),orderBy(`updatedAt`,`desc`),limit(50))),rows=[];snap.forEach(item=>rows.push({id:item.id,...item.data()}));const labels={completed:`مكتمل`,uploading:`قيد الرفع`,paused:`متوقف مؤقتًا`};$(`uploadLogs`).innerHTML=rows.length?`<div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الملف</th><th>السجلات</th><th>Documents</th><th>الحالة</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${dateText(row.completedAt||row.updatedAt||row.createdAt||row.startedAt)}</td><td>${escapeHtml(row.fileName)}</td><td>${number(row.records).toLocaleString(`en-US`)}</td><td>${number(row.completedDocuments||row.documents).toLocaleString(`en-US`)}</td><td><span class="status ${row.status===`completed`?`approved_for_export`:`pending_returns_manager`}">${labels[row.status]||`مكتمل قديم`}</span></td></tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا توجد ملفات مرفوعة.</div>`;}
 let adminUsers = [];
+let scopeDirectoryPromise, scopeRequest=0;
+async function refreshScopeSelector(role, selected=''){
+    const request=++scopeRequest, panel=$('scopeField'), select=$('userScope'), hint=$('scopeHint');
+    const field=role==='representative'?'rep':role==='supervisor'?'supervisor':'';
+    panel.classList.toggle('hidden',!field);
+    select.required=Boolean(field);select.disabled=Boolean(field);select.replaceChildren();
+    hint.textContent='';
+    if(!field)return;
+    hint.textContent='جاري قراءة دليل المبيعات...';
+    try{
+        scopeDirectoryPromise ||= getDocs(collection(db,PHARMACIES)).then(snap=>{
+            const maps={rep:new Map(),supervisor:new Map()};
+            snap.forEach(doc=>{const row=doc.data();for(const key of Object.keys(maps)){
+                const id=text(row[key+'Key']),name=text(row[key+'Name']);
+                if(id&&name)maps[key].set(id,name);
+            }});
+            return maps;
+        }).catch(error=>{scopeDirectoryPromise=null;throw error;});
+        const options=(await scopeDirectoryPromise)[field];
+        if(request!==scopeRequest)return;
+        select.append(new Option('اختار من دليل المبيعات',''));
+        [...options].sort((x,y)=>x[1].localeCompare(y[1],'ar')).forEach(([key,label])=>select.append(new Option(label,key)));
+        select.value=options.has(selected)?selected:'';
+        select.disabled=false;
+        hint.textContent=options.size?'الاختيار يحدد بيانات الموظف، مش اسم العرض.':'دليل المبيعات فارغ.';
+    }catch(error){
+        if(request===scopeRequest)hint.textContent='تعذر تحميل دليل المبيعات. اختار الدور مرة تانية للمحاولة.';
+    }
+}
 
 function resetUserForm(){
     if(!$(`userForm`)) return;
@@ -662,6 +691,8 @@ function resetUserForm(){
     $(`userName`).value=``;
     $(`userRole`).value=`representative`;
     $(`userRole`).disabled=false;
+    $('userRole').value='';
+    refreshScopeSelector('');
     $(`userEmail`).value=``;
     $(`userEmail`).disabled=false;
     $(`userActive`).checked=true;
@@ -697,6 +728,7 @@ function editAdminUser(id){
     $(`userId`).value=user.id;
     $(`userName`).value=user.displayName;
     $(`userRole`).value=user.role;
+    refreshScopeSelector(user.role,user.scopeKey);
     $(`userRole`).disabled=true;
     $(`userEmail`).value=``;
     $(`userActive`).checked=user.active!==false;
@@ -714,7 +746,9 @@ async function saveAdminUser(){
     if(!role)return showBanner(`اختر الدور.`,`error`);
     button.disabled=true;
     try{
-        await saveUserConfig({id,email,displayName,role,active});
+        const scoped=['representative','supervisor'].includes(role);
+        if(scoped&&($('userScope').disabled||!$('userScope').value))throw new Error('اختار الاسم من دليل المبيعات.');
+        await saveUserConfig({id,email,displayName,role,active,scopeKey:scoped?$('userScope').value:''});
         await refreshAdminUsers();
         resetUserForm();
         showBanner(id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
@@ -735,7 +769,8 @@ async function removeAdminUser(id){
 }
 
 async function initUserManagement(){
-    $(`userRole`).innerHTML=Object.entries(ROLE_LABELS).map(([key,label])=>`<option value="${key}">${escapeHtml(label)}</option>`).join(``);
+    $(`userRole`).innerHTML='<option value="">اختار الدور</option>'+Object.entries(ROLE_LABELS).map(([key,label])=>`<option value="${key}">${escapeHtml(label)}</option>`).join(``);
+    $('userRole').addEventListener('change',()=>refreshScopeSelector($('userRole').value));
     $(`userForm`).addEventListener(`submit`,event=>{event.preventDefault();saveAdminUser();});
     $(`cancelUserEdit`).onclick=resetUserForm;
     resetUserForm();

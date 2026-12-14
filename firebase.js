@@ -1,7 +1,8 @@
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
+import { getAuth, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
 import {
     initializeFirestore,
+    connectFirestoreEmulator,
     collection,
     getDocs,
     query,
@@ -23,21 +24,13 @@ import {
     Timestamp
 } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 
-// Firebase project dedicated ONLY to the Returns system.
-// Google Authentication and the Firestore allowlist are required.
-// Historical customer sales used to validate returns are uploaded independently from Admin.html.
-const firebaseConfig = {
-    apiKey: "AIzaSyAWVQYXYvAFLSqwBxfqxe4DTnjsOyVqQwk",
-    authDomain: "dad-returns.firebaseapp.com",
-    projectId: "dad-returns",
-    storageBucket: "dad-returns.firebasestorage.app",
-    messagingSenderId: "573922926622",
-    appId: "1:573922926622:web:b8f562e9773219a05e8e0f"
-};
-
-const app = initializeApp(firebaseConfig, `returns-app`);
-const auth = getAuth(app);
-const db = initializeFirestore(app, {});
+// This branch must never access production.
+if(!['localhost','127.0.0.1'].includes(location.hostname))throw new Error('Staff staging only runs on localhost.');
+const app=initializeApp({apiKey:'demo-key',authDomain:'demo-returns.firebaseapp.com',projectId:'demo-returns'},'returns-staging');
+const auth=getAuth(app);
+connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+const db=initializeFirestore(app,{});
+connectFirestoreEmulator(db,'127.0.0.1',8787);
 
 export {
     app,

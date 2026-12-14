@@ -42,6 +42,7 @@
                 <div class="field wide"><label for="userName">الاسم</label><input id="userName" type="text" autocomplete="off" placeholder="اسم المستخدم"></div>
                 <div class="field"><label for="userRole">الدور</label><select id="userRole"></select></div>
                 <div class="field wide"><label for="userEmail">حساب Google</label><input id="userEmail" type="email" dir="ltr" autocomplete="off" required></div>
+                <div id="scopeField" class="field wide hidden"><label for="userScope">ربط بدليل المبيعات</label><select id="userScope"></select><small id="scopeHint" aria-live="polite"></small></div>
                 <label class="user-active-toggle"><input id="userActive" type="checkbox" checked><span><strong>المستخدم فعال</strong><small>إلغاء التفعيل يمنع تسجيل الدخول فوراً</small></span></label>
             </div>
             <div class="row-actions user-form-actions"><button id="saveUser" type="submit" class="btn primary"><i class="ph ph-floppy-disk"></i> حفظ المستخدم</button><button id="cancelUserEdit" type="button" class="btn secondary hidden"><i class="ph ph-x"></i> إلغاء التعديل</button></div>
@@ -68,6 +69,6 @@
 </section>
 <section class="card"><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
 </div>
-<script type="module" src="app.js?v=admin-sales-chunks-4"></script>
+<script type="module" src="app.js?v=staff-scope-stage-1"></script>
 </body>
 </html>
