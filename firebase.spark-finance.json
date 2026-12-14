@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.spark-finance.rules"},"emulators":{"firestore":{"port":8787}}}

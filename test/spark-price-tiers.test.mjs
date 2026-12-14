@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {buildSparkPriceTiers} from '../staging/spark-price-tiers.mjs';
+const row=(saleId,saleDate,unitPrice,paid,bonus=0)=>({pharmacyCode:'p1',itemName:'Item',batch:'001',saleId,saleDate,unitPrice,paid,bonus});
+const x=buildSparkPriceTiers([row('old','2022-01-01','3.1',3,2),row('new','2022-09-09','4.2',5)]);
+assert.equal(x.batch,'001');assert.equal(x.paidCapacity,8);assert.equal(x.bonusCapacity,2);
+assert.deepEqual(x.tiers.map(v=>[v.start,v.end,v.prefixMicros,v.unitMicros]),[[0,5,0,4200000],[5,8,21000000,3100000]]);
+assert.throws(()=>buildSparkPriceTiers([row('old','2022-01-01','3.1',3),row('tie','2022-01-01','3.2',2)]),{code:'same-day-price-review-required'});
+assert.throws(()=>buildSparkPriceTiers([row('exact','2022-01-01','3.1234567',3)]),{code:'precision-review-required'});
+assert.equal(buildSparkPriceTiers([row('bonus','2022-01-01','',0,3)]).bonusCapacity,3);
+console.log('PASS: exact latest-first tier proofs, cumulative totals, no arbitrary rounding or ordering.');
