@@ -207,11 +207,40 @@ service cloud.firestore {
         && d.reserved is int && d.reserved == before - old.lines[d.lastSlot].quantity + d.lastQuantity
         && d.reserved <= stock.totalPurchased;
     }
+    function pilotSeedAdmin(gen) {
+      return admin() && gen is string && gen.matches('[a-f0-9]{64}') && get(pilotPath(gen)).data.sealed == true
+        && (!exists(activePilotPath()) || get(activePilotPath()).data.generation != gen)
+        && !exists(/databases/$(database)/documents/returns_pilot_seed_receipts/$(gen));
+    }
+    match /returns_pilot_seed_receipts/{gen} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(gen)
+        && request.resource.data.keys().hasOnly(['generation','total','verifiedAt'])
+        && request.resource.data.generation == gen && request.resource.data.total is int
+        && request.resource.data.total > 0 && request.resource.data.total <= 180
+        && request.resource.data.verifiedAt == request.time;
+    }
     match /spark_pharmacy_assignments/{pharmacyId} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(request.resource.data.pilotGeneration)
+        && request.resource.data.keys().hasOnly(['repKey','repUid','supervisorKey','pilotGeneration','enabled'])
+        && request.resource.data.enabled == true
+        && request.resource.data.repUid == get(pilotPath(request.resource.data.pilotGeneration)).data.uid
+        && request.resource.data.repKey == get(pilotPath(request.resource.data.pilotGeneration)).data.repKey
+        && pharmacyId in get(pilotPath(request.resource.data.pilotGeneration)).data.pharmacyIds
+        && request.resource.data.supervisorKey is string && request.resource.data.supervisorKey.size() > 0;
       allow get: if verifiedGoogle() && sparkSigned(sparkActor())
         && sparkActor().role == 'representative' && sparkActor().scopeKey == resource.data.repKey && resource.data.repUid == request.auth.uid && sparkPilotActive(resource.data);
     }
     match /spark_batch_balances/{balanceId} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(request.resource.data.pilotGeneration)
+        && balanceId.matches('[a-f0-9]{64}')
+        && request.resource.data.keys().hasOnly(['pharmacyId','repKey','repUid','totalPurchased','approved','pilotGeneration'])
+        && request.resource.data.approved == true && sparkQuantity(request.resource.data.totalPurchased)
+        && request.resource.data.repKey == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repKey
+        && request.resource.data.repUid == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repUid
+        && request.resource.data.pilotGeneration == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.pilotGeneration;
       allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),resource.data) && sparkPilotActive(resource.data);
     }
     match /spark_batch_ledger/{balanceId} {
@@ -282,8 +311,25 @@ service cloud.firestore {
         && next.finance.amountMicros == sparkFinanceProofSum(id,old.lines,next.finance.lines);
     }
     match /spark_finance_prices/{k} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(get(sparkStockPath(k)).data.pilotGeneration)
+        && request.resource.data.keys().hasOnly(['paidCapacity','bonusCapacity','scale','published','pharmacyId'])
+        && request.resource.data.pharmacyId == get(sparkStockPath(k)).data.pharmacyId
+        && request.resource.data.published == true && request.resource.data.scale == 1000000
+        && request.resource.data.paidCapacity is int && request.resource.data.paidCapacity >= 0
+        && request.resource.data.bonusCapacity is int && request.resource.data.bonusCapacity >= 0
+        && request.resource.data.paidCapacity + request.resource.data.bonusCapacity == get(sparkStockPath(k)).data.totalPurchased;
       allow get: if verifiedGoogle() && sparkFinanceActor(sparkActor());
       match /tiers/{t} {
+        allow get: if admin();
+        allow create: if pilotSeedAdmin(get(sparkStockPath(k)).data.pilotGeneration)
+          && t.matches('t[0-9]{1,3}')
+          && request.resource.data.keys().hasOnly(['start','end','prefixMicros','unitMicros'])
+          && request.resource.data.start is int && request.resource.data.start >= 0
+          && request.resource.data.end is int && request.resource.data.end > request.resource.data.start
+          && request.resource.data.end <= get(sparkStockPath(k)).data.totalPurchased
+          && request.resource.data.prefixMicros is int && request.resource.data.prefixMicros >= 0
+          && request.resource.data.unitMicros is int && request.resource.data.unitMicros >= 0;
         allow get: if verifiedGoogle() && sparkFinanceActor(sparkActor());
         allow list: if verifiedGoogle() && sparkFinanceActor(sparkActor())
           && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 100;
@@ -326,6 +372,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['generation','pharmacyIds','updatedAt'])
         && request.resource.data.generation is string && request.resource.data.generation.matches('[a-f0-9]{64}')
         && get(pilotPath(request.resource.data.generation)).data.sealed == true
+        && exists(/databases/$(database)/documents/returns_pilot_seed_receipts/$(request.resource.data.generation))
         && request.resource.data.pharmacyIds == get(pilotPath(request.resource.data.generation)).data.pharmacyIds
         && request.resource.data.updatedAt == request.time;
       allow delete: if id == 'active' && admin();
