@@ -7,6 +7,7 @@ import { collection, doc, getDocs, getDoc, setDoc } from 'firebase/firestore';
 import { aggregateCompletedPurchases, batchAssignmentId, submitBatchClaim, reviewBatchClaim } from '../batch-eligibility.mjs';
 import { priceLatestFirst } from '../latest-sale-pricing.mjs';
 import { finalizeBatchFinance } from '../batch-finance.mjs';
+import { buildApprovedReturnExcel } from '../approved-return-export.mjs';
 
 const staff=[
  ['rep-a','representative','مندوب تجريبي','rep-a'],['rep-b','representative','مندوب فريق ثاني','rep-b'],
@@ -92,6 +93,21 @@ export async function launchPilot({port=0}={}){
    }
    const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('returns_pilot='))?.split('=')[1];
    const actor=sessions.get(token);if(!actor)return json(res,401,{error:'unauthenticated'});
+   const exportMatch=req.method==='GET'&&path.match(/^\/api\/returns\/([a-zA-Z0-9_-]{1,140})\/export$/);
+   if(exportMatch){
+    if(actor.role!=='returns_manager')return json(res,403,{error:'unauthorized'});
+    const id=exportMatch[1];let data;
+    await env.withSecurityRulesDisabled(async c=>{
+     const row=(await getDoc(doc(c.firestore(),'stage_batch_claims',id))).data();
+     if(!row)return missing('not-found');
+     data=buildApprovedReturnExcel(row,{requestId:id,
+      pharmacyName:pharmacies.find(v=>v.code===row.pharmacyCode)?.name,
+      repName:staff.find(v=>v.uid===row.uid)?.label,supervisorName:staff.find(v=>v.scopeKey===row.supervisorKey)?.label});
+    });
+    res.writeHead(200,{'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+       'content-disposition':'attachment; filename="Returns_'+id+'.xlsx"','cache-control':'no-store'});
+    return res.end(data);
+   }
    let result;
    await env.withSecurityRulesDisabled(async c=>{
     const db=c.firestore();

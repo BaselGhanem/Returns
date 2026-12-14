@@ -1,0 +1,20 @@
+{
+  "name": "dad-returns-staging",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test:workflow": "firebase emulators:exec --config firebase.staff-staging.json --only firestore --project demo-returns \"node test/batch-eligibility.test.mjs && node test/batch-finance.test.mjs && node test/pilot-journey.test.mjs && node test/pilot-dom.test.mjs\"",
+    "test:inbox": "firebase emulators:exec --config firebase.pilot-views.json --only firestore --project demo-returns \"node test/staff-inbox.rules.test.mjs\"",
+    "pilot": "firebase emulators:exec --config firebase.staff-staging.json --only firestore --project demo-returns \"node staging/pilot/start.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "4.0.1",
+    "firebase": "11.10.0",
+    "firebase-tools": "14.12.0",
+    "jsdom": "26.1.0",
+    "xlsx": "0.18.5"
+  }
+}

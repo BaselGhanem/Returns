@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
 import {launchPilot} from '../staging/pilot/server.mjs';
 const p=await launchPilot();
 let cookie='';
@@ -41,5 +42,13 @@ try{
  const current=(await go('/api/returns')).data[0];
  const posted=await go('/api/returns/pilot-demo/review',{action:'approve',revision:3,splits:current.lines.map(v=>({paid:v.quantity,bonus:0}))});
  assert.equal(posted.status,200);assert.equal(posted.data.status,'approved_for_export');assert.equal(posted.data.total,'32.1');
+ const noExport=await fetch(p.url+'/api/returns/pilot-demo/export',{headers:{cookie}});assert.equal(noExport.status,403);
+ await login('returns');
+ const doc=await fetch(p.url+'/api/returns/pilot-demo/export',{headers:{cookie}});assert.equal(doc.status,200);
+ const book=XLSX.read(await doc.arrayBuffer());
+ const sheet=XLSX.utils.sheet_to_json(book.Sheets.Returns,{header:1});
+ assert.equal(sheet.length,4);assert.ok(sheet.slice(1).every(row=>row[4]==='001'));
+ assert.equal(XLSX.utils.sheet_to_json(book.Sheets.Summary,{header:1})[1][2],32.1);
+ assert.equal((await go('/api/returns')).data[0].status,'approved_for_export');
  console.log('PASS: interface assets, account scope, duplicate alert, two batches, five-role journey, latest-first finance quote and final approval.');
 }finally{await p.close();}

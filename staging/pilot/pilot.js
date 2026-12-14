@@ -67,6 +67,9 @@ async function refresh(){
     }));card.append(controls,result);
    });
   }
+  if(role==='returns_manager'&&c.status==='approved_for_export'){
+   const link=node('a','تنزيل كشف Excel');link.href='/api/returns/'+c.id+'/export';link.download='Returns_'+c.id+'.xlsx';card.append(link);
+  }
   if(c.canReview){
    const actions=node('div','','actions');
    if(c.status==='returned_to_rep')actions.append(button('إعادة الإرسال',async()=>{
