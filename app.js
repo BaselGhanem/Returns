@@ -619,7 +619,7 @@ function renderUsersTable(){
         <td>${escapeHtml(userRoleLabel(user.role))}</td>
         <td><span class="status ${user.active?`approved_for_export`:`returned_to_rep`}">${user.active?`فعال`:`موقوف`}</span></td>
         <td><span class="password-protected"><i class="ph ph-google-logo"></i> ${escapeHtml(user.email)}</span></td>
-        <td><div class="row-actions"><button type="button" class="btn secondary compact" data-edit-user="${escapeHtml(user.id)}"><i class="ph ph-pencil-simple"></i> تعديل</button><button type="button" class="btn danger compact" data-delete-user="${escapeHtml(user.id)}"><i class="ph ph-trash"></i> حذف</button></div></td>
+        <td>${user.owner || user.email === currentAccess?.email ? '<span class="muted">حساب محمي</span>' : `<div class="row-actions"><button type="button" class="btn secondary compact" data-edit-user="${escapeHtml(user.id)}"><i class="ph ph-pencil-simple"></i> تعديل</button><button type="button" class="btn danger compact" data-delete-user="${escapeHtml(user.id)}"><i class="ph ph-trash"></i> حذف</button></div>`}</td>
     </tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا يوجد مستخدمون.</div>`;
     target.querySelectorAll(`[data-edit-user]`).forEach(button=>button.onclick=()=>editAdminUser(button.dataset.editUser));
     target.querySelectorAll(`[data-delete-user]`).forEach(button=>button.onclick=()=>removeAdminUser(button.dataset.deleteUser));
