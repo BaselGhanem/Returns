@@ -747,11 +747,11 @@ async function initAdmin(){
     $(`adminFirebaseNote`)?.classList.remove(`hidden`);
     document.querySelectorAll(`[data-logout]`).forEach(button=>button.onclick=async event=>{event.preventDefault();await logoutReturns();location.replace(`login.html`);});
     await initUserManagement();
-    const templateButton = document.getElementById('downloadTemplate');
-    if (templateButton) templateButton.onclick = () => {
+    function handleTemplateDownload() {
         if (typeof XLSX === 'undefined') return showBanner('مكتبة Excel ما تحمّلت. حدث الصفحة وجرب كمان مرة.', 'error');
         downloadTemplate();
-    };
+    }
+    document.querySelectorAll('#downloadTemplate, #downloadTemplateCard').forEach(button => button.onclick = handleTemplateDownload);
     // Access pilot: keep the upload and ledger controls disabled until business rules are tested.
     if (document.body.dataset.accessPilot === `true`) return;
     $(`rebuildAllocations`)?.addEventListener(`click`,rebuildAllocationLedger);
