@@ -1,3 +1,21 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>سلسلة الموافقات | مدير الطلبيات</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="staging/returns-workbench-demo.css"><script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><link rel="stylesheet" href="returns-combobox.css?v=1"><link rel="stylesheet" href="staging/returns-approvals.css?v=1"></head>
-<body data-expected-role="returns_manager"><header><span class="brand">DAD / RETURNS</span><span class="badge">اختبار محدود | غير مخصص للفوترة</span><h1>سلسلة الموافقات | مدير الطلبيات</h1><p>راجع الطلب وارسله للمشرف، او رجعه للمندوب مع السبب.</p><ol class="approval-path" aria-label="سلسلة الموافقات"><li aria-current="step"><span aria-hidden="true">01</span>مدير الطلبيات</li><li><span aria-hidden="true">02</span>المشرف</li><li><span aria-hidden="true">03</span>مدير السوق</li><li><span aria-hidden="true">04</span>المالية</li></ol></header>
-<main><aside><p id="trialIdentity">عم نتحقق من حساب Google.</p><a href="login.html">فتح صفحة الدخول</a><p><button id="trialExit" type="button">تسجيل الخروج</button></p></aside><section id="trialPanel"><p id="trialStatus" role="status" aria-live="polite">عم نتحقق من تفعيل التجربة...</p><div id="trialControls"></div></section></main><script type="module" src="staging/returns-live-ui.mjs?v=approvals-1"></script></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
+<title>رئيس قسم الطلبيات | نظام المرتجعات</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="staging/returns-approvals.css?v=2"><script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head>
+<body data-expected-role="returns_manager">
+<header class="ra-top"><div class="ra-wrap"><a class="ra-brand" href="login.html"><span aria-hidden="true">DAD</span><b>نظام المرتجعات</b></a><button class="ra-out" id="trialExit" type="button" hidden>تسجيل الخروج</button></div></header>
+<main class="ra-wrap">
+ <section class="ra-hero"><div><p class="ra-kicker">سلسلة الموافقات · المرحلة 1</p><h1>مراجعة الطلبات الواردة</h1><p>راجع الصيدلية والصنف والباتش والكمية. اذا الطلب سليم حوله للمشرف، واذا بده تصحيح رجعه للمندوب مع السبب.</p></div><div class="ra-medallion" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10l4 4v12H5z M15 4v5h4 M8 13h8 M8 17h6"/></svg><span>01</span></div></section>
+ <ol class="approval-path" aria-label="مراحل سلسلة الموافقات"><li aria-current="step"><span aria-hidden="true">01</span><b>الطلبيات</b></li><li><span aria-hidden="true">02</span><b>المشرف</b></li><li><span aria-hidden="true">03</span><b>مدير السوق</b></li><li><span aria-hidden="true">04</span><b>المالية</b></li></ol>
+ <div class="ra-layout">
+  <section id="trialPanel" class="ra-card ra-inbox" aria-labelledby="ra-request-title">
+   <div class="ra-inbox-head"><div><span class="ra-mini">مساحة عمل رئيس قسم الطلبيات</span><h2 id="ra-request-title">الطلب المخصص لهالمرحلة</h2></div><span class="ra-pilot">تجربة محدودة · بلا فوترة</span></div>
+   <p id="trialStatus" class="ra-status" role="status" aria-live="polite">عم نتحقق من الحساب...</p>
+   <div id="trialControls"></div>
+  </section>
+  <aside class="ra-card ra-aside" aria-labelledby="ra-aside-title">
+   <p class="ra-mini" id="ra-aside-title">جلسة العمل</p><p class="ra-identity" id="trialIdentity">عم نتحقق من حساب Google.</p><a class="ra-login" id="roleLogin" href="login.html">فتح صفحة الدخول</a>
+   <hr><h2>راجع بيانات المرتجع</h2><p>طابق الصيدلية والصنف والباتش قبل التحويل.</p><p class="ra-next">يروح الطلب بعدها للمشرف.</p>
+  </aside>
+ </div>
+</main>
+<script type="module" src="staging/returns-live-ui.mjs?v=approvals-2"></script></body></html>

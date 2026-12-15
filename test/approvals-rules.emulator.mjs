@@ -24,7 +24,7 @@ function draft(db,{id=req,balanceId=balance,quantity=2,returnType='expired',note
  return b.commit();
 }
 test('single trial rules: pause, one atomic request, scoped approvals deferred approver binding and price proof',async()=>{
- const rules=await readFile('firestore.returns-single-trial.candidate.rules','utf8');
+ const rules=await readFile(process.env.RETURNS_TEST_RULES || 'firestore.returns-single-trial.candidate.rules','utf8');
  const env=await initializeTestEnvironment({projectId:'demo-returns-single-trial',firestore:{rules}});
  try{
   const db=id=>env.authenticatedContext(id,{email:email(id),email_verified:true,firebase:{sign_in_provider:'google.com'}}).firestore();
