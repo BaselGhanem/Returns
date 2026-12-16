@@ -43,15 +43,16 @@ export async function readReturnsCatalogInput(db,{maxChunks=12000}={}){
  }
  return {imports:manifests,chunks,roles,revisions,identityHolds};
 }
-export function adminReturnsCatalogStore(db){
+export function adminReturnsCatalogStore(db,{mappingRevision=null}={}){
  return {transaction:run=>db.runTransaction(async tx=>run({
   readPreconditions:async sourceRevisions=>{
+   const mapping=mappingRevision===null?null:await tx.get(db.doc('returns_settings/sales_mapping'));
    const [gate,pilot,imports,...counts]=await Promise.all([
     tx.get(db.doc('returns_team_control/current')),tx.get(db.doc('returns_workflow_control/single_trial')),
     tx.get(importsQuery(db)),...collections.map(k=>tx.get(db.collection(k).limit(1))),
     tx.get(db.collectionGroup('reservations').limit(1)),tx.get(db.collectionGroup('charges').limit(1))
    ]);
-   return {teamGateClosed:data(gate)?.enabled!==true&&pilotClosed(data(pilot)),sourcesUnchanged:stable(sourceRevisions)===stable(imports.docs.map(source)),
+   return {teamGateClosed:data(gate)?.enabled!==true&&pilotClosed(data(pilot)),sourcesUnchanged:(mappingRevision===null||mapping?.data()?.revision===mappingRevision)&&stable(sourceRevisions)===stable(imports.docs.map(source)),
     legacyReservations:counts[0].size,legacyFinanceEntries:counts[1].size,teamReservations:counts[2].size+counts[4].size,teamFinanceEntries:counts[3].size+counts[5].size};
   },
   readCatalog:async path=>data(await tx.get(db.doc(path.join('/')))),

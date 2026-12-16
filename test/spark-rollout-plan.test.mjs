@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {prepareSparkRollout} from '../staging/spark-rollout-plan.mjs';
+import {prepareSparkRollout,prepareClosedStockCatalog} from '../staging/spark-rollout-plan.mjs';
 const fileHash='a'.repeat(64), id='upload_'+fileHash;
 const manifest={id,fileHash,status:'completed',documents:2,completedDocuments:2,records:2};
 function chunk(i,repKey='rep-'+i,qty=2,price=2.5){
@@ -39,3 +39,12 @@ assert.equal(prepareSparkRollout({...args,roles:roles.filter(x=>x.role!=='financ
 assert.equal(prepareSparkRollout({...args,chunks:[chunk(1,'rep-1',2,2.1234567),chunk(2)]},opts).ready,false);
 assert.equal(prepareSparkRollout({...args,roles:[...roles,{...roles[0],scopeKey:'rep-3'}]},opts).ready,false);
 console.log('PASS: confirmed scope only, no unassigned stock/prices, and pipeline rejects no representative or missing approvals.');
+
+const closed=prepareClosedStockCatalog({...args,roles:[]},['rep-1','sup-1']);
+assert.equal(closed.ready,true);
+assert.deepEqual(closed.plan.assignments.map(x=>x.data.pharmacyCode),['001']);
+assert.equal(closed.plan.balances.length,1);
+assert.equal(closed.plan.prices.length,1);
+assert.equal(prepareClosedStockCatalog(args,['rep-1','sup-2']).ready,false);
+assert.equal(prepareSparkRollout({...args,roles:[]},{coveredOnly:true}).ready,false);
+console.log('PASS: stock can be prepared for an approved pair without generating identity authorization.');
