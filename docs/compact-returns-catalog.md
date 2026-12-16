@@ -14,3 +14,17 @@ Before production, verify an exact packed count against the authorized approved 
 - Before a real launch, verify actual scope coverage and assignments, regenerate the exact manifest on approved receipts, test provisioning in an isolated environment, have the owner authorize and publish this release's rules and indexes, verify admin and per-role entry with the gate closed, and only then separately decide to open intake. No reupload is needed.
 
 Provisioning resumes via --after and can use an explicit --pages=N (up to 90) with the matching --apply revision. This reads sales once per invocation rather than once per page. Inspect live quota headroom first; the script does not infer consumption from other clients.
+
+## Verify and activate the prepared one-team release
+
+Run this from this branch with the existing Firebase Admin application-default credentials for `dad-returns`, after the compact rules and indexes have been published.
+
+```powershell
+node tools/returns-activate-intake.mjs --project=dad-returns
+```
+
+This read-only command checks the existing compact catalog, approved mapping, one active Google-confirmed account for each workflow role, and the absence of active pilot intake or unreconciled reservations. It reports the current plan revision and the scope counts.
+
+To open intake for that catalog after approving the read-only result, use the exact `planRevision` printed by the command as the value of `--activate`. The command performs the checks again, writes the server-side intake control, and reads it back. Firebase Authentication, role assignments, and Firestore rules are managed independently.
+
+An open control document confirms activation. Confirm the release by signing in as the assigned representative, submitting an authorized return, and moving it through the existing approvals to the finance export.
