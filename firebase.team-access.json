@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.returns-team-access.candidate.rules"},"emulators":{"firestore":{"port":8897},"singleProjectMode":true}}
