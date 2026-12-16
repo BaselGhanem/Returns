@@ -52,8 +52,8 @@ bind(link,async()=>{
     const fresh=decodeSalesMapping(m.data());
     guard(auth.currentUser?.uid===admin.uid&&g.data()?.enabled!==true&&fresh.revision===initial.revision&&fresh.pairs.some(n=>n[0]===names[0]&&n[1]===names[1]),'الربط تغير او الارسال مفتوح. ما كتبنا شي.');
     [p0,p1].forEach((p,i)=>guard(p.data()?.active===true&&p.data()?.role===accounts[i].role&&key(p.data()?.displayName)===accounts[i].scopeKey,'الحساب تغير. ما كتبنا شي.'));
-    [s0,s1].forEach((s,i)=>guard(!s.exists()||same(s.data(),accounts[i]),'في نطاق مختلف مسجل. ما استبدلنا شي.'));
-    [s0,s1].forEach((s,i)=>{if(!s.exists())tx.set(scopeRefs[i],{enabled:true,role:accounts[i].role,scopeKey:accounts[i].scopeKey,updatedAt:serverTimestamp()});});
+    // Explicit admin repair of the selected pair, only while intake is closed and the active profiles match the approved directory.
+    [s0,s1].forEach((s,i)=>{if(!same(s.data(),accounts[i]))tx.set(scopeRefs[i],{enabled:true,role:accounts[i].role,scopeKey:accounts[i].scopeKey,updatedAt:serverTimestamp()});});
   });
   status.textContent='تم ربط '+names[0]+' مع '+names[1]+'. وقت التشغيل، كل واحد بيدخل بحساب Google المسجل. ما في تأكيد اضافي.';
 });
