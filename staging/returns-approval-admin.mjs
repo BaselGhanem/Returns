@@ -37,6 +37,15 @@ async function refresh(){
   if(blocked){status.textContent='الربط الجديد بانتظار نشر قواعد الموافقات المحدثة من الادمن. ما تغير شي.';return;}
   if(!gate.enabled){status.textContent='التجربة موقوفة من الادمن. ما منعيد فتح جلسة موقوفة.';return;}
   if(!scope?.enabled||scope.pilotGeneration!==gate.generation){status.textContent='الصيدلية الحالية ما بتطابق نطاق التجربة. ما تم اي تغيير.';return;}
+  const expectedSupervisor = typeof scope.supervisorKey === 'string' ? scope.supervisorKey : '';
+  fact('اسم المشرف المطلوب للصيدلية',expectedSupervisor || 'غير محدد');
+  for (const item of candidates.filter(item=>item.role==='supervisor')) {
+   const sameName=item.displayName.trim().toLocaleLowerCase('ar').replace(/\s+/g,' ')===expectedSupervisor;
+   const proof=proofs.get(item.email);
+   const matchedActor=!gate.actors?.supervisor||gate.actors.supervisor===proof?.uid;
+   const label=sameName?'يطابق اسم المشرف المطلوب':'لا يطابق اسم المشرف المطلوب';
+   fact('المشرف: '+item.displayName,(proof?'مؤكد من Google':'لا يوجد تأكيد Google لهذا الحساب')+' · '+label+(matchedActor?'':' · الحساب مختلف عن الحساب المربوط سابقا'));
+  }
   for(const [role,label] of APPROVAL_ROLES){
    const field=text('div','');field.className='field';
    const name=text('label',label), select=text('select','');select.id='bind-'+role;name.htmlFor=select.id;
