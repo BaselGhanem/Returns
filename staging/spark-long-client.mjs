@@ -1,6 +1,6 @@
 // Emulator candidate; use a Firestore Web SDK client authenticated as the user.
 // Rules authorize writes independently. No browser-supplied role or price is trusted.
-import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, serverTimestamp, updateDoc, increment } from 'firebase/firestore';
 const retry=(c)=>{throw Object.assign(new Error(c),{code:c});};
 const idOk=x=>typeof x==='string'&&/^[-_a-zA-Z0-9]{1,120}$/.test(x);
 export async function submitSparkReturn(db,uid,{requestId,pharmacyId,lines}){
@@ -51,5 +51,21 @@ export async function correctSparkReturn(db,requestId,{revision,quantities}){
    }
    for(const [ref,data] of writes)tx.set(ref,data);
    tx.update(ref,{lines,status:'pending_returns_manager',revision:revision+1,reason:'',updatedAt:serverTimestamp()});
+ });
+}
+
+
+export async function rejectSparkReturn(db,requestId,{revision,reason}){
+ if(db.app.options.projectId!=='demo-returns')retry('emulator-only');
+ const note=typeof reason==='string'?reason.trim():'';
+ if(!idOk(requestId)||!Number.isSafeInteger(revision)||revision<0||!note||note.length>500)retry('invalid-input');
+ return runTransaction(db,async tx=>{
+   const ref=doc(db,'spark_return_requests',requestId),old=(await tx.get(ref)).data();
+   if(!old||old.revision!==revision||!['pending_returns_manager','returned_to_returns_manager'].includes(old.status))retry('stale-rejection');
+   for(const [slot,line] of old.lines.entries()){
+     tx.update(doc(db,'spark_batch_ledger',line.balanceId),{reserved:increment(-line.quantity),lastRequest:requestId,lastSlot:slot,
+       lastQuantity:line.quantity,lastRevision:revision+1,updatedAt:serverTimestamp(),released:true});
+   }
+   tx.update(ref,{status:'rejected',revision:revision+1,reason:note,updatedAt:serverTimestamp()});
  });
 }

@@ -127,7 +127,7 @@ service cloud.firestore {
       return sparkSigned(a) && (
          (a.role == 'representative' && d.repUid == request.auth.uid && d.repKey == a.scopeKey && d.status != 'approved_for_export')
          || (a.role == 'supervisor' && d.supervisorKey == a.scopeKey && d.status in ['pending_supervisor','pending_market_manager','pending_finance'])
-         || (a.role == 'returns_manager' && d.status in ['pending_returns_manager','returned_to_returns_manager','approved_for_export'])
+         || (a.role == 'returns_manager' && d.status in ['pending_returns_manager','returned_to_returns_manager','approved_for_export','rejected'])
          || (a.role == 'market_manager' && d.status == 'pending_market_manager')
          || (a.role == 'finance' && d.status in ['pending_finance','approved_for_export']));
     }
@@ -204,6 +204,37 @@ service cloud.firestore {
         && d.reserved is int && d.reserved == before - old.lines[d.lastSlot].quantity + d.lastQuantity
         && d.reserved <= stock.totalPurchased;
     }
+    function sparkRejectBase(a, old, next) {
+      return a.role == 'returns_manager' && sparkMaySeeClaim(a,old)
+        && old.status in ['pending_returns_manager','returned_to_returns_manager']
+        && next.status == 'rejected' && next.revision == old.revision + 1
+        && next.updatedAt == request.time && next.reason is string
+        && next.reason.size() > 0 && next.reason.size() <= 500
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason']);
+    }
+    function sparkReleaseProof(id,line,slot,revision) {
+      let ledger = getAfter(sparkLedgerPath(line.balanceId)).data;
+      return ledger.lastRequest == id && ledger.lastSlot == slot
+        && ledger.lastQuantity == line.quantity && ledger.lastRevision == revision
+        && ledger.updatedAt == request.time && ledger.released == true;
+    }
+    function sparkRejectClaim(id,a,old,next) {
+      return sparkRejectBase(a,old,next)
+        && sparkReleaseProof(id,old.lines[0],0,next.revision)
+        && (old.lines.size() < 2 || sparkReleaseProof(id,old.lines[1],1,next.revision))
+        && (old.lines.size() < 3 || sparkReleaseProof(id,old.lines[2],2,next.revision))
+        && (old.lines.size() < 4 || sparkReleaseProof(id,old.lines[3],3,next.revision));
+    }
+    function sparkReleaseLedger(k,d,before,a) {
+      let old = get(sparkClaimPath(d.lastRequest)).data;
+      let next = getAfter(sparkClaimPath(d.lastRequest)).data;
+      return sparkRejectBase(a,old,next)
+        && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','lastRevision','updatedAt','released'])
+        && d.released == true && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size()
+        && old.lines[d.lastSlot].balanceId == k && d.lastQuantity == old.lines[d.lastSlot].quantity
+        && d.lastRevision == next.revision && d.updatedAt == request.time
+        && d.reserved is int && d.reserved == before - d.lastQuantity && d.reserved >= 0;
+    }
     match /spark_pharmacy_assignments/{pharmacyId} {
       allow get: if verifiedGoogle() && sparkSigned(sparkActor())
         && sparkActor().role == 'representative' && sparkActor().scopeKey == resource.data.repKey;
@@ -214,9 +245,11 @@ service cloud.firestore {
     match /spark_batch_ledger/{balanceId} {
       allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data);
       allow create: if verifiedGoogle() && sparkLedgerWrite(balanceId,request.resource.data,0,sparkActor());
-      allow update: if verifiedGoogle() && (('lastRevision' in request.resource.data)
+      allow update: if verifiedGoogle() && (('released' in request.resource.data)
+        ? sparkReleaseLedger(balanceId,request.resource.data,resource.data.reserved,sparkActor())
+        : (('lastRevision' in request.resource.data)
         ? sparkCorrectionLedger(balanceId,request.resource.data,resource.data.reserved,sparkActor())
-        : sparkLedgerWrite(balanceId,request.resource.data,resource.data.reserved,sparkActor()));
+        : sparkLedgerWrite(balanceId,request.resource.data,resource.data.reserved,sparkActor())));
     }
     // Single-line finance proof. Prefix totals are precomputed from trusted latest-first price tiers.
     function sparkFinanceActor(a) {
@@ -297,6 +330,7 @@ service cloud.firestore {
         && sparkMaySeeClaim(sparkActor(),resource.data);
       allow create: if verifiedGoogle() && sparkCreateClaim(requestId,request.resource.data,sparkActor());
       allow update: if verifiedGoogle() && (sparkTransition(sparkActor(),resource.data,request.resource.data)
+        || (request.resource.data.status == 'rejected' && sparkRejectClaim(requestId,sparkActor(),resource.data,request.resource.data))
         || (request.resource.data.status == 'pending_returns_manager'
           ? sparkCorrectionClaim(requestId,sparkActor(),resource.data,request.resource.data)
           : sparkFinanceClaim(requestId,sparkActor(),resource.data,request.resource.data)));
