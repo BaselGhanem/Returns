@@ -54,3 +54,21 @@
  .admin-workspace .users-table td:nth-child(n+4){grid-column:1/-1}
  .admin-note-text,.admin-with-note .admin-note-text,.user-form-title-row .admin-note-text,#mappingUserDirectory .admin-note-text{position:fixed;inset:auto 14px 14px;width:auto;z-index:100}
 }
+
+/* Keep all five account columns in the card, without inheriting shared table minimums. */
+.admin-workspace #usersList .table-wrap{overflow:visible}
+.admin-workspace #usersList .users-table{width:100%;min-width:0;table-layout:fixed;border-radius:inherit}
+.admin-workspace #usersList .users-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+.admin-workspace #usersList .users-table th:nth-child(1){width:19%;border-start-start-radius:11px}
+.admin-workspace #usersList .users-table th:nth-child(2){width:18%}
+.admin-workspace #usersList .users-table th:nth-child(3){width:10%}
+.admin-workspace #usersList .users-table th:nth-child(4){width:29%}
+.admin-workspace #usersList .users-table th:nth-child(5){width:24%;border-start-end-radius:11px}
+.admin-workspace #usersList .users-table td::before{content:none}
+.admin-workspace #usersList .users-table .row-actions{gap:6px}
+.admin-workspace #usersList .users-table .row-actions .btn{max-width:100%}
+@media(max-width:640px){
+ .admin-workspace #usersList .users-table thead{display:table-header-group}
+ .admin-workspace #usersList .users-table tbody{gap:0}
+ .admin-workspace #usersList .users-table tr{box-shadow:none}
+}
