@@ -1,0 +1,34 @@
+<!doctype html><html lang="ar" dir="rtl"><head>
+<link rel="icon" type="image/svg+xml" href="favicon.svg"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدخال المرتجعات</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet"><script src="https://unpkg.com/@phosphor-icons/web"></script><link rel="stylesheet" href="styles.css?v=20260922_p1_v6"><link rel="stylesheet" href="returns-workspace.css?v=1"><link rel="stylesheet" href="returns-order-entry.css?v=1"><link rel="stylesheet" href="returns-combobox.css?v=1"><link rel="stylesheet" href="staging/returns-integrated.css?v=team-1"><script type="importmap">{"imports":{"firebase/firestore":"https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js"}}</script></head><body data-page="rep" class="returns-order-page"><main class="shell returns-workspace">
+<header class="topbar returns-order-header"><div class="returns-order-brand"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="دار الدواء"><h1>نظام المرتجعات</h1></div>
+<div class="returns-order-nav"><nav class="tabs" aria-label="أقسام المرتجعات"><button type="button" class="tab active" data-tab="new">مرتجع جديد</button><button type="button" class="tab" data-tab="history">مرتجعاتي</button></nav><p id="pageIdentity">عم نتحقق من حساب المندوب...</p><div class="actions"><button class="btn secondary" type="button" id="repLogout"><i class="ph ph-sign-out" aria-hidden="true"></i> تسجيل الخروج</button><span id="repLogoutStatus" role="status"></span></div></div></header>
+<div id="banner" class="banner" aria-live="polite"></div>
+<div class="returns-order-notice hidden" id="repClosedNotice" role="status"><div><strong>إرسال المرتجعات غير مفتوح لهالحساب بعد</strong><p>فيك تشوف الباتشات اللي تم تخصيصها لك للقراءة. المعاينة ما بتنشىء طلب وما بتحجز كمية.</p></div><a class="btn secondary" href="rep-pilot.html">افتح معاينة الباتشات</a><a id="repIntakeLink" class="btn primary hidden" href="staging/returns-live-workbench.html">افتح تسجيل المرتجع المحدود</a></div>
+<p class="returns-order-notice hidden" id="repNoPharmacies">ما في صيدليات مرتبطة بهالحساب.</p>
+<section id="newPanel" class="card returns-order-form">
+<div class="returns-order-heading"><div><h2><i class="ph ph-clipboard-text" aria-hidden="true"></i> إدخال مرتجع جديد</h2><p>اختار الصيدلية، وبعدين حدد الصنف والباتش والكمية.</p></div><div class="returns-pharmacy-actions"><span id="repPharmacyChip">ما تم اختيار صيدلية</span><button class="btn secondary" type="button" id="switchReturnPharmacy" disabled><i class="ph ph-swap" aria-hidden="true"></i> تغيير الصيدلية</button></div></div>
+<div class="grid"><div class="field wide"><label for="pharmacySelect">الصيدلية</label><select id="pharmacySelect" disabled><option value="">اختر الصيدلية</option></select></div><div class="field full"><label for="returnType">نوع المرتجع</label><select id="returnType" disabled required><option value="">اختر نوع المرتجع</option><option value="good">بضاعة جيدة</option><option value="expired">منتهي الصلاحية</option></select></div></div>
+<div class="returns-line-table"><div class="returns-line-labels" aria-hidden="true"><span>الصنف</span><span>الباتش / الفاتورة</span><span>تاريخ الانتهاء</span><span>الكمية</span><span>حذف</span></div><div id="returnLines" class="lines"></div></div>
+<button type="button" id="addLine" class="btn secondary" disabled><i class="ph ph-plus-circle" aria-hidden="true"></i> إضافة صنف</button>
+<div class="field returns-order-note"><label for="returnNote"><i class="ph ph-chat-text" aria-hidden="true"></i> ملاحظات عامة على المرتجع (اختياري)</label><textarea id="returnNote" placeholder="أضف أي ملاحظة على الطلب..."></textarea></div>
+<footer class="returns-order-footer"><div>إجمالي الكمية <strong id="repTotalQty">0</strong> وحدة<small id="repFooterStatus" role="status">عم نتحقق من حسابك...</small></div><button type="button" id="submitReturn" class="btn primary" disabled><i class="ph ph-paper-plane-tilt" aria-hidden="true"></i> إرسال المرتجع</button></footer>
+</section>
+<section id="historyPanel" class="card hidden"><div class="title-row"><div><h2>مرتجعاتي</h2><p>تابع طلباتك وعدل المرتجع المعاد لك.</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>الصيدلية</th><th>التفاصيل</th><th>المتبقي بعد السحب النهائي</th><th>الحالة</th><th>الملاحظة</th><th>الإجراء</th></tr></thead><tbody id="rowsBody"></tbody></table></div></section>
+</main><script type="module">
+import {logoutReturns} from './auth.js';
+const exit = document.getElementById('repLogout');
+const status = document.getElementById('repLogoutStatus');
+exit.addEventListener('click', async () => {
+  if (exit.disabled) return;
+  exit.disabled = true;
+  status.textContent = 'عم نسجل الخروج...';
+  try {
+    await logoutReturns();
+    location.replace('login.html');
+  } catch {
+    status.textContent = 'تعذر تسجيل الخروج. جرب مرة تانية.';
+    exit.disabled = false;
+  }
+});
+</script><script type="module" src="staging/returns-integrated-entry.mjs?v=compact-intake-1"></script></body></html>
+

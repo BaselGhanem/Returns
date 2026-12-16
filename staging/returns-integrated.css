@@ -1,0 +1,11 @@
+[data-team-workspace] { padding:clamp(1rem,3vw,2rem); display:grid; gap:1rem; }
+[data-team-workspace] section { display:grid; gap:.8rem; }
+[data-team-workspace] h2,[data-team-workspace] h3,[data-team-workspace] p { margin:0; overflow-wrap:anywhere; }
+[data-team-workspace] p[role=status] { color:#186b62; min-height:1.4em; }
+[data-team-workspace] label { display:grid; gap:.35rem; font-weight:650; }
+[data-team-workspace] select,[data-team-workspace] textarea,[data-team-workspace] input { min-width:0; width:100%; font:inherit; padding:.55rem .75rem; border:1px solid #b6cbc7; border-radius:.6rem; background:#fff; color:#142b29; }
+[data-team-workspace] fieldset { display:grid; gap:.55rem; min-width:0; border:1px solid #d8e5e3; border-radius:.8rem; padding:.8rem; }
+[data-team-workspace] legend { padding:0 .4rem; max-width:100%; overflow-wrap:anywhere; }
+[data-team-workspace] button { border:1px solid #146d62; border-radius:.65rem; padding:.6rem 1rem; font:inherit; color:#174640; background:#eff9f7; cursor:pointer; justify-self:start; }
+[data-team-workspace] button:focus-visible,[data-team-workspace] input:focus-visible,[data-team-workspace] select:focus-visible,[data-team-workspace] textarea:focus-visible { outline:2px solid #007e73; outline-offset:2px; }
+[data-team-workspace]>button { justify-self:end; }
