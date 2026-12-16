@@ -2,7 +2,10 @@ import {auth,db,doc,getDocFromServer,serverTimestamp} from '../firebase.js';
 import {setDoc} from 'firebase/firestore';
 import {logoutReturns,requireReturnsAuth} from '../auth.js';
 import {prepareTeamIdentity} from './returns-team-access.mjs';
-import {mountSparkWorkspace} from './spark-workspace-view.mjs';
+import {mountSparkWorkspace} from './spark-workspace-view.mjs?v=github-sales-1';
+import {githubSalesApi} from './github-sales-source.mjs';
+import {listSparkBatches,listSparkCorrections} from './spark-representative-workspace.mjs';
+import {submitSparkReturn,correctSparkReturn} from './spark-long-client.mjs';
 const role=document.body.dataset.expectedRole||'representative';
 const read=async (name,id)=>(await getDocFromServer(doc(db,name,id))).data();
 const el=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
@@ -42,7 +45,11 @@ async function boot(){
     const latest=await read('returns_team_control','current');
     if(auth.currentUser?.uid!==account.uid)return;
     if(latest?.enabled!==true||latest.schemaVersion!==2){body.replaceChildren(el('p','حسابك مؤكد. استقبال المرتجعات مغلق حاليا.'));return;}
-    unmount=mountSparkWorkspace(body,db,readiness.profile);return;
+    const options=role==='representative'?{api:githubSalesApi(readiness.profile,{
+      supportedBatches:listSparkBatches,sendRequest:submitSparkReturn,
+      readCorrections:listSparkCorrections,sendCorrection:correctSparkReturn
+    })}:undefined;
+    unmount=mountSparkWorkspace(body,db,readiness.profile,options);return;
    }
    const why=readiness.reason==='missing-approved-scope'?'بعد ما تم ربط نطاق الصيدليات لهالحساب. تواصل مع مدير النظام.':'صلاحية الحساب بحاجة مراجعة من مدير النظام.';
    body.replaceChildren(el('p',why));
