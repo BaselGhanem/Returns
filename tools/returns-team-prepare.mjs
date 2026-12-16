@@ -6,15 +6,16 @@ import {readReturnsCatalogInput,adminReturnsCatalogStore} from '../staging/retur
 import {prepareSparkRollout} from '../staging/spark-rollout-plan.mjs';
 import {makeCompactProvision,provisionCatalogPage} from '../staging/returns-team-catalog-provision.mjs';
 const args=process.argv.slice(2), project=args.find(x=>x.startsWith('--project='))?.slice(10);
+const coveredOnly=args.includes('--covered-only');
 const apply=args.find(x=>x.startsWith('--apply='))?.slice(8),after=Number(args.find(x=>x.startsWith('--after='))?.slice(8)||0);
 const pages=Number(args.find(x=>x.startsWith('--pages='))?.slice(8)??1);
-const allowed=args.every(x=>/^--project=(dad-returns|demo-returns)$/.test(x)||/^--apply=[a-f0-9]{64}$/.test(x)||/^--after=\d+$/.test(x)||/^--pages=\d+$/.test(x));
-if(args.filter(x=>x.startsWith('--apply=')).length>1||args.filter(x=>x.startsWith('--project=')).length!==1||args.filter(x=>x.startsWith('--after=')).length>1||args.filter(x=>x.startsWith('--pages=')).length>1||!Number.isSafeInteger(pages)||pages<1||pages>90||!allowed||!['dad-returns','demo-returns'].includes(project)||Boolean(process.env.FIRESTORE_EMULATOR_HOST)!==(project==='demo-returns')||(!apply&&args.some(x=>x.startsWith('--after=')||x.startsWith('--pages='))))throw Error('invalid-target-or-arguments');
+const allowed=args.every(x=>/^--project=(dad-returns|demo-returns)$/.test(x)||/^--apply=[a-f0-9]{64}$/.test(x)||/^--after=\d+$/.test(x)||/^--pages=\d+$/.test(x)||x==='--covered-only');
+if(args.filter(x=>x==='--covered-only').length>1||args.filter(x=>x.startsWith('--apply=')).length>1||args.filter(x=>x.startsWith('--project=')).length!==1||args.filter(x=>x.startsWith('--after=')).length>1||args.filter(x=>x.startsWith('--pages=')).length>1||!Number.isSafeInteger(pages)||pages<1||pages>90||!allowed||!['dad-returns','demo-returns'].includes(project)||Boolean(process.env.FIRESTORE_EMULATOR_HOST)!==(project==='demo-returns')||(!apply&&args.some(x=>x.startsWith('--after=')||x.startsWith('--pages='))))throw Error('invalid-target-or-arguments');
 const db=getFirestore(initializeApp(project==='demo-returns'?{projectId:project}:{projectId:project,credential:applicationDefault()}));
-const catalog=await readReturnsCatalogInput(db), ready=prepareSparkRollout(catalog);
+const catalog=await readReturnsCatalogInput(db), ready=prepareSparkRollout(catalog,{coveredOnly});
 const holdCounts={};
-for(const problem of [...ready.holds,...catalog.identityHolds]){const k=problem.reason;holdCounts[k]=(holdCounts[k]||0)+1;}
-const report={scope:project,ready:ready.ready&&catalog.identityHolds.length===0,count:ready.count,missingRoles:ready.missingRoles,holds:holdCounts};
+for(const problem of [...ready.holds,...(coveredOnly?[]:catalog.identityHolds)]){const k=problem.reason;holdCounts[k]=(holdCounts[k]||0)+1;}
+const report={scope:project,coverage:coveredOnly?'confirmed-teams-only':'all-teams',ready:ready.ready&&(coveredOnly||catalog.identityHolds.length===0),count:ready.count,missingRoles:ready.missingRoles,holds:holdCounts,excludedPharmacies:ready.excluded.length,excludedUnconfirmedProfiles:coveredOnly?catalog.identityHolds.length:0};
 if(!report.ready){console.log(JSON.stringify(report,null,2));process.exitCode=2;}
 else{
  const plan=makeCompactProvision(ready,catalog.revisions);

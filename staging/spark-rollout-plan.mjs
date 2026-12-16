@@ -9,10 +9,10 @@ const key=(pharmacy,product,batch)=>JSON.stringify([pharmacy,norm(product),batch
 const needed=['returns_manager','supervisor','market_manager','finance'];
 const safeCount=n=>Number.isSafeInteger(n)&&n>0&&n<=1_000_000_000;
 
-export function prepareSparkRollout({imports,chunks,roles}){
+export function prepareSparkRollout({imports,chunks,roles},{coveredOnly=false}={}){
  const source=projectCompletedSales(imports,chunks);
  const active=(Array.isArray(roles)?roles:[]).filter(x=>x?.active===true&&typeof x.boundUid==='string'&&x.boundUid.trim()===x.boundUid&&x.boundUid.length>0);
- const holds=[], missingRoles=needed.filter(role=>!active.some(x=>x.role===role));
+ const holds=[], excluded=[], missingRoles=needed.filter(role=>!active.some(x=>x.role===role));
  if(!source.processed)holds.push({reason:'no-completed-sales'});
  const counts=new Map();
  for(const x of active)counts.set(x.boundUid,(counts.get(x.boundUid)||0)+1);
@@ -39,7 +39,7 @@ export function prepareSparkRollout({imports,chunks,roles}){
  for(const x of source.conflicts)holds.push({pharmacyCode:x.pharmacyCode,reason:'conflicting-pharmacy-assignment'});
  for(const a of source.assignments){
   if(!active.some(x=>x.role==='representative'&&x.scopeKey===a.repKey)||!active.some(x=>x.role==='supervisor'&&x.scopeKey===a.supervisorKey)){
-    holds.push({pharmacyCode:a.pharmacyCode,reason:'unlinked-representative-or-supervisor'});continue;
+    (coveredOnly?excluded:holds).push({pharmacyCode:a.pharmacyCode,reason:'unlinked-representative-or-supervisor'});continue;
   }
   if(names.get(a.pharmacyCode)?.size!==1){
     holds.push({pharmacyCode:a.pharmacyCode,reason:'missing-or-conflicting-pharmacy-name'});continue;
@@ -65,6 +65,6 @@ export function prepareSparkRollout({imports,chunks,roles}){
  }
  for(const list of [assignments,balances,prices])list.sort((a,b)=>a.id.localeCompare(b.id));
  const ready=missingRoles.length===0&&holds.length===0&&balances.length>0;
- return {ready, missingRoles, holds, count:{imports:source.sourceUploads.length,sales:source.processed,pharmacies:assignments.length,batches:balances.length},
+ return {ready, missingRoles, holds, excluded, count:{imports:source.sourceUploads.length,sales:source.processed,pharmacies:assignments.length,batches:balances.length},
   plan:{assignments,balances,prices}};
 }

@@ -25,3 +25,17 @@ assert.equal(prepareSparkRollout({...args,chunks:[chunk(1,'rep-1',2,2.1234567),c
 assert.throws(()=>prepareSparkRollout({...args,chunks:[chunk(1)]}),{code:'incomplete-snapshot'});
 assert.equal(prepareSparkRollout({imports:[],chunks:[],roles}).ready,false);
 console.log('PASS: scoped preflight from two completed pharmacies; exact prices, stable IDs and no writes; blocks incomplete, unlinked or ambiguous inputs.');
+
+const opts={coveredOnly:true};
+const partial=prepareSparkRollout({...args,roles:roles.filter(x=>x.scopeKey!=='rep-2')},opts);
+assert.equal(partial.ready,true);
+assert.equal(partial.excluded.length,1);
+assert.equal(partial.excluded[0].pharmacyCode,'002');
+assert.equal(partial.plan.assignments.length,1);
+assert.ok(partial.plan.balances.every(x=>x.data.repKey==='rep-1'));
+assert.equal(partial.plan.prices.length,1);
+assert.equal(prepareSparkRollout({...args,roles:roles.filter(x=>x.role!=='representative')},opts).ready,false);
+assert.equal(prepareSparkRollout({...args,roles:roles.filter(x=>x.role!=='finance')},opts).ready,false);
+assert.equal(prepareSparkRollout({...args,chunks:[chunk(1,'rep-1',2,2.1234567),chunk(2)]},opts).ready,false);
+assert.equal(prepareSparkRollout({...args,roles:[...roles,{...roles[0],scopeKey:'rep-3'}]},opts).ready,false);
+console.log('PASS: confirmed scope only, no unassigned stock/prices, and pipeline rejects no representative or missing approvals.');
