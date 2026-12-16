@@ -4,7 +4,7 @@ import {readSparkInbox,readSparkApprovedFinance,actOnSparkRequest} from './spark
 import {submitSparkReturn,correctSparkReturn} from './spark-long-client.mjs';
 import {financeExportWorkbook} from './returns-team-finance-export.mjs';
 const labels={representative:'طلب مرتجع جديد',returns_manager:'مدير الطلبيات',supervisor:'المشرف',market_manager:'مدير السوق',finance:'المالية'};
-const errors={'quantity-exceeds-remaining':'الكمية المطلوبة اكبر من المتاح. حدث الرصيد وحاول مرة ثانية.','invalid-split':'راجع توزيع الكمية بين المدفوع والمجاني.','reason-required':'اكتب السبب اولا.','permission-denied':'ما عندك صلاحية لهالاجراء او تغيرت حالة الطلب.'};
+const errors={'github-sales-unavailable':'تعذر قراءة ملفات المبيعات من GitHub. حدث الصفحة وحاول مرة ثانية.','github-sales-files-missing':'ما في ملفات مبيعات متاحة على GitHub.','invalid-github-sales-workbook':'صيغة ملف المبيعات غير صالحة.','invalid-github-sales-row':'في صف غير صالح بملف المبيعات.','overlapping-github-sales-files':'فترات ملفات المبيعات متداخلة. راجع الملفات قبل الارسال.','conflicting-github-pharmacy':'في تعارض في توزيع الصيدليات بملف المبيعات.','github-sales-changed-during-load':'تغير ملف المبيعات اثناء القراءة. حدث الصفحة.','github-batch-not-ready-for-submission':'الباتش ظاهر في المبيعات ولسا بحاجة اعتماد للارسال.','resource-exhausted':'Firebase وصل حد الاستخدام. الطلب لم يسجل.','batch-not-purchased':'راجع الباتش والكمية حسب المبيعات.','quantity-exceeds-remaining':'الكمية المطلوبة اكبر من المتاح. حدث الرصيد وحاول مرة ثانية.','invalid-split':'راجع توزيع الكمية بين المدفوع والمجاني.','reason-required':'اكتب السبب اولا.','permission-denied':'ما عندك صلاحية لهالاجراء او تغيرت حالة الطلب.'};
 const safe=async fn=>{try{await fn();}catch{}};
 export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,listSparkBatches,loadSparkAvailability,listSparkCorrections,readSparkInbox,readSparkApprovedFinance,actOnSparkRequest,submitSparkReturn,correctSparkReturn},onError=()=>{}}={}){
  if(!root?.ownerDocument||profile?.active!==true||!labels[profile.role])throw Error('invalid-workspace');
@@ -52,7 +52,7 @@ export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,li
    batch.addEventListener('change',async ()=>{
     const selected=batch.value;quantity.disabled=true;quantity.value='';avail.textContent='';
     if(!selected)return;
-    try{const q=await api.loadSparkAvailability(db,profile,selected,list.get(selected)?.catalogPage);if(disposed||!line.isConnected||batch.value!==selected)return;avail.textContent='المتاح: '+q.available;quantity.max=String(q.available);quantity.disabled=q.available===0;}
+    try{const q=await api.loadSparkAvailability(db,profile,selected,list.get(selected)?.catalogPage);if(disposed||!line.isConnected||batch.value!==selected)return;avail.textContent=(q.label||'المتاح')+': '+q.available;quantity.max=String(q.available);quantity.disabled=q.available===0;}
     catch(err){if(!disposed&&line.isConnected&&batch.value===selected)report(err);}
    });
    line.append(avail,act('ازالة السطر',()=>{line.remove();repeat=null;}));
