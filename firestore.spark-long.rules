@@ -104,7 +104,7 @@ service cloud.firestore {
     }
     function sparkLineBound(line, id, slot) {
       let ledger = getAfter(sparkLedgerPath(line.balanceId)).data;
-      return line is map && line.keys().hasOnly(['balanceId','quantity'])
+      return line is map && line.keys().hasOnly(['balanceId','quantity','productName','batch'])
         && sparkString(line.balanceId) && sparkQuantity(line.quantity)
         && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity;
     }
@@ -112,8 +112,9 @@ service cloud.firestore {
       let pharmacy = get(sparkPharmacyPath(d.pharmacyId)).data;
       return sparkSigned(a) && a.role == 'representative'
         && sparkString(id) && sparkString(d.pharmacyId)
-        && d.keys().hasOnly(['pharmacyId','repUid','repKey','supervisorKey','lines','status','revision','createdAt','updatedAt','reason'])
+        && d.keys().hasOnly(['pharmacyId','pharmacyName','pharmacyCode','repUid','repKey','supervisorKey','lines','status','revision','createdAt','updatedAt','reason'])
         && d.repUid == request.auth.uid && d.repKey == a.scopeKey
+        && d.pharmacyCode == pharmacy.pharmacyCode && d.pharmacyName == pharmacy.pharmacyName
         && pharmacy.enabled == true && pharmacy.repKey == a.scopeKey && pharmacy.supervisorKey == d.supervisorKey
         && d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 4
         && sparkLineBound(d.lines[0], id, 0)
@@ -158,6 +159,7 @@ service cloud.firestore {
         && claim.status == 'pending_returns_manager' && claim.revision == 0 && claim.repUid == request.auth.uid
         && claim.repKey == a.scopeKey && claim.pharmacyId == stock.pharmacyId
         && claim.lines[d.lastSlot].balanceId == k && claim.lines[d.lastSlot].quantity == d.lastQuantity
+        && claim.lines[d.lastSlot].productName == stock.productName && claim.lines[d.lastSlot].batch == stock.batch
         && sparkQuantity(d.lastQuantity) && d.reserved == before + d.lastQuantity
         && d.reserved is int && d.reserved <= stock.totalPurchased
         && d.updatedAt == request.time;
@@ -170,8 +172,9 @@ service cloud.firestore {
         && next.lines is list && old.lines.size() >= 1 && old.lines.size() <= 4 && next.lines.size() == old.lines.size();
     }
     function sparkCorrectionLine(id, old, next, slot, revision) {
-      return next is map && next.keys().hasOnly(['balanceId','quantity'])
+      return next is map && next.keys().hasOnly(['balanceId','quantity','productName','batch'])
         && next.balanceId == old.balanceId && sparkQuantity(next.quantity)
+        && next.productName == old.productName && next.batch == old.batch
         && (next.quantity == old.quantity || sparkCorrectionProof(id,next,slot,revision));
     }
     function sparkCorrectionProof(id,line,slot,revision) {
@@ -235,12 +238,19 @@ service cloud.firestore {
         && d.lastRevision == next.revision && d.updatedAt == request.time
         && d.reserved is int && d.reserved == before - d.lastQuantity && d.reserved >= 0;
     }
+    function sparkPharmacyForRep(a,d) {
+      return sparkSigned(a) && a.role == 'representative' && a.scopeKey == d.repKey && d.enabled == true;
+    }
+    function sparkBoundedPage() {
+      return request.query.limit != null && request.query.limit > 0 && request.query.limit <= 75;
+    }
     match /spark_pharmacy_assignments/{pharmacyId} {
-      allow get: if verifiedGoogle() && sparkSigned(sparkActor())
-        && sparkActor().role == 'representative' && sparkActor().scopeKey == resource.data.repKey;
+      allow get: if verifiedGoogle() && sparkPharmacyForRep(sparkActor(),resource.data);
+      allow list: if verifiedGoogle() && sparkBoundedPage() && sparkPharmacyForRep(sparkActor(),resource.data);
     }
     match /spark_batch_balances/{balanceId} {
       allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),resource.data);
+      allow list: if verifiedGoogle() && sparkBoundedPage() && sparkViewStock(sparkActor(),resource.data);
     }
     match /spark_batch_ledger/{balanceId} {
       allow get: if verifiedGoogle() && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data);

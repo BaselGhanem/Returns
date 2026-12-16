@@ -10,16 +10,17 @@ export async function submitSparkReturn(db,uid,{requestId,pharmacyId,lines}){
  return runTransaction(db,async tx=>{
    const pharmacy=(await tx.get(doc(db,'spark_pharmacy_assignments',pharmacyId))).data();
    if(!pharmacy||!pharmacy.enabled)retry('pharmacy-not-eligible');
-   const writes=[];
+   const writes=[],verifiedLines=[];
    for(const [slot,l] of lines.entries()){
      const stock=(await tx.get(doc(db,'spark_batch_balances',l.balanceId))).data();
      if(!stock||!stock.approved||stock.pharmacyId!==pharmacyId)retry('batch-not-purchased');
+     verifiedLines.push({balanceId:l.balanceId,quantity:l.quantity,productName:stock.productName,batch:stock.batch});
      const ref=doc(db,'spark_batch_ledger',l.balanceId), before=(await tx.get(ref)).data()?.reserved??0;
      if(l.quantity>stock.totalPurchased-before)retry('quantity-exceeds-remaining');
      writes.push({ref,body:{reserved:before+l.quantity,lastRequest:requestId,lastSlot:slot,lastQuantity:l.quantity,updatedAt:serverTimestamp()}});
    }
    tx.set(doc(db,'spark_return_requests',requestId),{pharmacyId,repUid:uid,repKey:pharmacy.repKey,supervisorKey:pharmacy.supervisorKey,
-      lines:lines.map(l=>({balanceId:l.balanceId,quantity:l.quantity})),status:'pending_returns_manager',revision:0,reason:'',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+      pharmacyName:pharmacy.pharmacyName,pharmacyCode:pharmacy.pharmacyCode,lines:verifiedLines,status:'pending_returns_manager',revision:0,reason:'',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
    for(const w of writes)tx.set(w.ref,w.body);
  });
 }
