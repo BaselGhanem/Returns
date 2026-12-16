@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
+import {financeExportWorkbook,FINANCE_HEADERS} from '../staging/returns-team-finance-export.mjs';
+const request={id:'request-test',pharmacyCode:'0001',pharmacyName:'صيدلية الاختبار',status:'approved_for_export',lines:[{balanceId:'b',productName:'=Sample',batch:'007',quantity:3}],finance:{scale:1_000_000,amountMicros:7123456,lines:[{balanceId:'b',paid:2,bonus:1,amountMicros:7123456}]}};
+const x=XLSX.read(XLSX.write(financeExportWorkbook(request,XLSX),{bookType:'xlsx',type:'buffer'}),{type:'buffer'});
+const s=x.Sheets['المرتجعات'];
+assert.deepEqual(XLSX.utils.sheet_to_json(s,{header:1}),[FINANCE_HEADERS,['request-test','0001','صيدلية الاختبار','=Sample','007',2,1,3,7.123456]]);
+assert.equal(s.B2.t,'s');assert.equal(s.E2.t,'s');assert.equal(s.D2.f,undefined);
+assert.throws(()=>financeExportWorkbook({...request,status:'pending_finance'},XLSX),/request-not-ready/);
+console.log('PASS: generated Excel opens with exact decimal amounts, string codes, safe descriptions and separate bonus.');

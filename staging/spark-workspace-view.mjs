@@ -1,11 +1,12 @@
 // Bind to each existing role container only after the application has verified its profile.
 import {listSparkPharmacies,listSparkBatches,loadSparkAvailability,listSparkCorrections} from './spark-representative-workspace.mjs';
-import {readSparkInbox,actOnSparkRequest} from './spark-role-workspace.mjs';
+import {readSparkInbox,readSparkApprovedFinance,actOnSparkRequest} from './spark-role-workspace.mjs';
 import {submitSparkReturn,correctSparkReturn} from './spark-long-client.mjs';
+import {financeExportWorkbook} from './returns-team-finance-export.mjs';
 const labels={representative:'طلب مرتجع جديد',returns_manager:'مدير الطلبيات',supervisor:'المشرف',market_manager:'مدير السوق',finance:'المالية'};
 const errors={'quantity-exceeds-remaining':'الكمية المطلوبة اكبر من المتاح. حدث الرصيد وحاول مرة ثانية.','invalid-split':'راجع توزيع الكمية بين المدفوع والمجاني.','reason-required':'اكتب السبب اولا.','permission-denied':'ما عندك صلاحية لهالاجراء او تغيرت حالة الطلب.'};
 const safe=async fn=>{try{await fn();}catch{}};
-export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,listSparkBatches,loadSparkAvailability,listSparkCorrections,readSparkInbox,actOnSparkRequest,submitSparkReturn,correctSparkReturn},onError=()=>{}}={}){
+export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,listSparkBatches,loadSparkAvailability,listSparkCorrections,readSparkInbox,readSparkApprovedFinance,actOnSparkRequest,submitSparkReturn,correctSparkReturn},onError=()=>{}}={}){
  if(!root?.ownerDocument||profile?.active!==true||!labels[profile.role])throw Error('invalid-workspace');
  const doc=root.ownerDocument;
  const el=(tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
@@ -109,6 +110,25 @@ export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,li
   });
  }else{
   const list=el('section');content.append(act('تحديث القائمة',()=>run(render)),list);
+  if(profile.role==='finance'&&api.readSparkApprovedFinance){
+   const exported=section('الطلبات المعتمدة للتصدير'), rows=el('div');
+   exported.append(act('عرض الطلبات المعتمدة',()=>run(async ()=>{
+    const data=await api.readSparkApprovedFinance(db,profile,{pageSize:50});
+    if(disposed)return;
+    rows.replaceChildren();
+    if(!data.length)rows.append(el('p','ما في طلبات معتمدة.'));
+    for(const request of data){
+     const r=section(request.pharmacyName+' | '+request.pharmacyCode);
+     r.append(act('تنزيل Excel',()=>run(async ()=>{
+      const xlsx=doc.defaultView.XLSX;
+      if(!xlsx)throw Error('xlsx-unavailable');
+      xlsx.writeFile(financeExportWorkbook(request,xlsx),'Return-'+request.id+'.xlsx');
+     },'تم تجهيز ملف المرتجع.')));
+     rows.append(r);
+    }
+   })),rows);
+   content.append(exported);
+  }
   async function render(){
    const rows=await api.readSparkInbox(db,profile,{pageSize:50});if(disposed)return;
    list.replaceChildren();

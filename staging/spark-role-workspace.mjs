@@ -25,6 +25,13 @@ export async function readSparkInbox(db,profile,{pageSize=25}={}){
  const results=await getDocs(query(collection(db,Request),...base,limit(pageSize)));
  return results.docs.map(x=>({...x.data(),id:x.id}));
 }
+export async function readSparkApprovedFinance(db,profile,{pageSize=25}={}){
+ checkDb(db);
+ check(profile?.role==='finance'&&profile.active===true&&idOk(profile.boundUid),'unauthorized-export');
+ check(Number.isSafeInteger(pageSize)&&pageSize>0&&pageSize<=75,'invalid-page-size');
+ const results=await getDocs(query(collection(db,Request),where('status','==','approved_for_export'),limit(pageSize)));
+ return results.docs.map(x=>({...x.data(),id:x.id}));
+}
 export async function actOnSparkRequest(db,profile,request,{action,reason='',splits}={}){
  checkDb(db);
  check(profile?.active===true&&request&&idOk(request.id)&&integer(request.revision),'invalid-action');
