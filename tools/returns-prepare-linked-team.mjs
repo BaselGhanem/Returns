@@ -17,9 +17,23 @@ const collections={scope:'returns_team_scopes',user:'returns_access',proof:'retu
 const ref=(k,id)=>db.collection(collections[k]).doc(id);
 const mappingRef=db.doc('returns_settings/sales_mapping'), gateRef=db.doc('returns_team_control/current'), legacyRef=db.doc('returns_workflow_control/single_trial');
 const isClosed=(gate,legacy)=>gate?.enabled!==true&&(legacy?.enabled!==true||(legacy?.expiresAt?.toMillis?.()??Infinity)<=Date.now());
-const snap=await db.collection(collections.scope).where('enabled','==',true).limit(3).get();
-const scopes=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>roleOrder.indexOf(a.role)-roleOrder.indexOf(b.role));
-need(scopes.length===2&&scopes.every((s,i)=>s.role===roleOrder[i]&&s.scopeKey&&s.id===key(s.id)),'expected-exactly-one-linked-team');
+const [enabled,profiles]=await Promise.all([
+ db.collection(collections.scope).where('enabled','==',true).limit(101).get(),
+ db.collection(collections.user).where('active','==',true).limit(101).get()
+]);
+need(enabled.size<=100&&profiles.size<=100,'lookup-budget-exceeded');
+const seeds=enabled.docs.map(d=>({...d.data(),id:d.id}));
+need(new Set(seeds.map(s=>JSON.stringify([s.role,s.scopeKey]))).size===2,'expected-exactly-one-linked-team');
+const scopes=roleOrder.map(role=>{
+ const links=seeds.filter(s=>s.role===role);
+ need(links.length>0&&links[0].scopeKey&&links.every(s=>s.scopeKey===links[0].scopeKey),'ambiguous-linked-team');
+ const scopeKey=links[0].scopeKey;
+ const matches=profiles.docs.filter(d=>d.data().role===role&&key(d.data().displayName)===scopeKey);
+ need(matches.length===1,'active-account-not-unique-for-'+role);
+ const id=matches[0].id;
+ need(id===key(id)&&id.includes('@'),'invalid-profile-email');
+ return {id,role,scopeKey,sourceId:links.find(s=>s.id===id)?.id??links[0].id};
+});
 const claim=await Promise.all(scopes.map(async s=>{
  let google;
  try{google=await auth.getUserByEmail(s.id);}catch(e){if(e.code==='auth/user-not-found')throw Error(s.role+'-must-sign-in-with-google-once');throw e;}
@@ -29,20 +43,23 @@ const claim=await Promise.all(scopes.map(async s=>{
 }));
 need(claim[0]!==claim[1],'same-google-identity-for-two-roles');
 await db.runTransaction(async tx=>{
- const [m,g,l,...others]=await Promise.all([mappingRef,gateRef,legacyRef,...scopes.flatMap(s=>['scope','user','proof'].map(k=>ref(k,s.id)))].map(d=>tx.get(d)));
+ const [m,g,l,...others]=await Promise.all([mappingRef,gateRef,legacyRef,...scopes.flatMap(s=>[...['scope','user','proof'].map(k=>ref(k,s.id)),ref('scope',s.sourceId)])].map(d=>tx.get(d)));
  const gate=g.data();
  need(isClosed(gate,l.data()),'intake-already-open');
  need(!g.exists||gate?.schemaVersion===2,'existing-control-is-not-v2');
  const mapping=decodeSalesMapping(m.data());
  need(mapping.pairs.some(([a,b])=>key(a)===scopes[0].scopeKey&&key(b)===scopes[1].scopeKey),'team-no-longer-matches-approved-directory');
- const additions=[];
+ const additions=[],scopesToCreate=[];
  for(let i=0;i<2;i++){
-  const [s,p,v]=others.slice(i*3,i*3+3),row=scopes[i];
-  need(s.data()?.enabled===true&&s.data()?.role===row.role&&s.data()?.scopeKey===row.scopeKey,'scope-changed');
+  const [s,p,v,source]=others.slice(i*4,i*4+4),row=scopes[i];
+  const matching=d=>d?.enabled===true&&d.role===row.role&&d.scopeKey===row.scopeKey;
+  need(matching(source.data())&&(!s.exists||matching(s.data())),'scope-changed');
+  if(!s.exists)scopesToCreate.push(row);
   need(p.data()?.active===true&&p.data()?.role===row.role&&key(p.data()?.displayName)===row.scopeKey,'active-role-or-name-changed');
   need(!v.exists||(v.data()?.uid===claim[i]&&v.data()?.role===row.role),'existing-identity-does-not-match');
   if(!v.exists)additions.push({id:row.id,role:row.role,uid:claim[i]});
  }
+ for(const row of scopesToCreate)tx.create(ref('scope',row.id),{role:row.role,scopeKey:row.scopeKey,enabled:true,updatedAt:FieldValue.serverTimestamp()});
  for(const a of additions)tx.create(ref('proof',a.id),{role:a.role,uid:a.uid,confirmedAt:FieldValue.serverTimestamp()});
  if(!g.exists)tx.create(gateRef,{schemaVersion:2,enabled:false,updatedAt:FieldValue.serverTimestamp()});
 });
