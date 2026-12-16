@@ -31,22 +31,18 @@ async function boot(){
  auth.onAuthStateChanged(current=>{if(current?.uid!==account.uid){unmount();body.replaceChildren();location.replace('login.html');}});
  if(gate?.schemaVersion!==2){body.append(el('p','استقبال المرتجعات مغلق حاليا.'));return;}
  let busy=false;
- async function enter(confirm=false){
+ async function enter(){
   if(busy||auth.currentUser?.uid!==account.uid)return;
   busy=true;
   try{
    body.replaceChildren(el('p','عم نتحقق من الصلاحيات...'));
-   const readiness=await prepareTeamIdentity(account,bridge,{confirm});
+   const readiness=await prepareTeamIdentity(account,bridge,{confirm:true});
    if(auth.currentUser?.uid!==account.uid)return;
    if(readiness.ready){
     const latest=await read('returns_team_control','current');
     if(auth.currentUser?.uid!==account.uid)return;
     if(latest?.enabled!==true||latest.schemaVersion!==2){body.replaceChildren(el('p','حسابك مؤكد. استقبال المرتجعات مغلق حاليا.'));return;}
     unmount=mountSparkWorkspace(body,db,readiness.profile);return;
-   }
-   if(readiness.reason==='confirm-google-account'){
-    const c=el('button','تاكيد حساب Google');c.type='button';c.onclick=()=>enter(true);
-    body.replaceChildren(el('p','اكد الحساب المرتبط باسمك مرة وحدة.'),c);return;
    }
    const why=readiness.reason==='missing-approved-scope'?'بعد ما تم ربط نطاق الصيدليات لهالحساب. تواصل مع مدير النظام.':'صلاحية الحساب بحاجة مراجعة من مدير النظام.';
    body.replaceChildren(el('p',why));
