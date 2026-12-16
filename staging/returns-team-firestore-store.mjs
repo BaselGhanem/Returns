@@ -48,10 +48,11 @@ export function adminReturnsCatalogStore(db){
   readPreconditions:async sourceRevisions=>{
    const [gate,pilot,imports,...counts]=await Promise.all([
     tx.get(db.doc('returns_team_control/current')),tx.get(db.doc('returns_workflow_control/single_trial')),
-    tx.get(importsQuery(db)),...collections.map(k=>tx.get(db.collection(k).limit(1)))
+    tx.get(importsQuery(db)),...collections.map(k=>tx.get(db.collection(k).limit(1))),
+    tx.get(db.collectionGroup('reservations').limit(1)),tx.get(db.collectionGroup('charges').limit(1))
    ]);
    return {teamGateClosed:data(gate)?.enabled!==true&&pilotClosed(data(pilot)),sourcesUnchanged:stable(sourceRevisions)===stable(imports.docs.map(source)),
-    legacyReservations:counts[0].size,legacyFinanceEntries:counts[1].size,teamReservations:counts[2].size,teamFinanceEntries:counts[3].size};
+    legacyReservations:counts[0].size,legacyFinanceEntries:counts[1].size,teamReservations:counts[2].size+counts[4].size,teamFinanceEntries:counts[3].size+counts[5].size};
   },
   readCatalog:async path=>data(await tx.get(db.doc(path.join('/')))),
   createExclusive:(path,row)=>tx.create(db.doc(path.join('/')),row)

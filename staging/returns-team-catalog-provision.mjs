@@ -1,5 +1,6 @@
 // Administration-only provisioning logic. It has no launch, update or delete operation.
 import {createHash} from 'node:crypto';
+import {packReturnsCatalog} from './returns-compact-catalog.mjs';
 const target=new Set(['team_pharmacy_assignments','team_batch_balances','team_finance_prices']);
 const ident=x=>typeof x==='string'&&/^[a-z0-9-]{1,80}$/.test(x);
 function must(value,reason){if(!value)throw Object.assign(new Error(reason),{code:reason});}
@@ -34,8 +35,21 @@ export function makeCatalogProvision(ready,sourceRevisions){
  const revisions=sourceRevisions.map(({id,documents,records,completedAtMs})=>({id,documents,records,...(Number.isSafeInteger(completedAtMs)?{completedAtMs}:{})})).sort((a,b)=>a.id.localeCompare(b.id));
  return {schemaVersion:1,revision:digest({revisions,writes}),source:revisions,count:{...ready.count,documents:writes.length},writes};
 }
+export function makeCompactProvision(ready,sourceRevisions){
+ const packed=packReturnsCatalog(ready);
+ must(Array.isArray(sourceRevisions)&&sourceRevisions.length===ready.count.imports&&sourceRevisions.every(x=>/^upload_[a-f0-9]{64}$/.test(x?.id)&&Number.isSafeInteger(x.documents)&&x.documents>0&&Number.isSafeInteger(x.records)&&x.records>=x.documents),'invalid-source-revisions');
+ must(new Set(sourceRevisions.map(x=>x.id)).size===sourceRevisions.length,'invalid-source-revisions');
+ const writes=[
+  ...ready.plan.assignments.map(x=>({path:['team_pharmacy_assignments',x.id],data:x.data})),
+  ...packed.stockPages.map(x=>({path:['team_stock_pages',x.id],data:x.data})),
+  ...packed.financePages.map(x=>({path:['team_finance_pages',x.id],data:x.data}))
+ ].sort((a,b)=>a.path.join('/').localeCompare(b.path.join('/')));
+ const revisions=sourceRevisions.map(({id,documents,records,completedAtMs})=>({id,documents,records,...(Number.isSafeInteger(completedAtMs)?{completedAtMs}:{})})).sort((a,b)=>a.id.localeCompare(b.id));
+ must(writes.length===packed.count.documents&&new Set(writes.map(x=>x.path.join('/'))).size===writes.length,'catalog-count-mismatch');
+ return {schemaVersion:2,revision:digest({revisions,writes}),source:revisions,count:{...ready.count,...packed.count},writes};
+}
 export async function provisionCatalogPage(plan,store,{after=0,limit=200}={}){
- must(plan?.schemaVersion===1&&digest({revisions:plan.source,writes:plan.writes})===plan.revision,'catalog-plan-changed');
+ must([1,2].includes(plan?.schemaVersion)&&digest({revisions:plan.source,writes:plan.writes})===plan.revision,'catalog-plan-changed');
  must(Number.isSafeInteger(after)&&after>=0&&after<=plan.writes.length&&Number.isSafeInteger(limit)&&limit>0&&limit<=200,'invalid-provisioning-page');
  const page=plan.writes.slice(after,after+limit);
  return store.transaction(async tx=>{

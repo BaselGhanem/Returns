@@ -25,7 +25,7 @@ export function packReturnsCatalog(ready,{maxEntries=64,maxBytes=200_000}={}){
    must(t.id==='tier-'+i&&integer(p.start)&&integer(p.end)&&p.end>p.start&&p.start===prior&&integer(p.unitMicros)&&integer(p.prefixMicros)&&BigInt(p.prefixMicros)===prefix,'invalid-price-tier');
    prior=p.end;prefix+=BigInt(p.end-p.start)*BigInt(p.unitMicros);
    must(prefix<=BigInt(Number.MAX_SAFE_INTEGER),'price-capacity-overflow');
-   return [p.start,p.end,p.prefixMicros,p.unitMicros];
+   return {start:p.start,end:p.end,prefixMicros:p.prefixMicros,unitMicros:p.unitMicros};
   });
   must(prior===book.data.paidCapacity,'stock-price-quantity-mismatch');
   const {totalPurchased,productName,batch}=x.data;

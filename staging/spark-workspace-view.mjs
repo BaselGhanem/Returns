@@ -52,11 +52,11 @@ export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,li
    batch.addEventListener('change',async ()=>{
     const selected=batch.value;quantity.disabled=true;quantity.value='';avail.textContent='';
     if(!selected)return;
-    try{const q=await api.loadSparkAvailability(db,profile,selected);if(disposed||!line.isConnected||batch.value!==selected)return;avail.textContent='المتاح: '+q.available;quantity.max=String(q.available);quantity.disabled=q.available===0;}
+    try{const q=await api.loadSparkAvailability(db,profile,selected,list.get(selected)?.catalogPage);if(disposed||!line.isConnected||batch.value!==selected)return;avail.textContent='المتاح: '+q.available;quantity.max=String(q.available);quantity.disabled=q.available===0;}
     catch(err){if(!disposed&&line.isConnected&&batch.value===selected)report(err);}
    });
    line.append(avail,act('ازالة السطر',()=>{line.remove();repeat=null;}));
-   line.read=()=>({balanceId:batch.value,quantity:value(quantity)});lineWrap.append(line);
+   line.read=()=>{const catalogPage=list.get(batch.value)?.catalogPage;return {balanceId:batch.value,quantity:value(quantity),...(catalogPage?{catalogPage}:{})};};lineWrap.append(line);
   }
   pharmacy.addEventListener('change',async ()=>{
    const selected=pharmacy.value,token=++epoch;
@@ -65,7 +65,7 @@ export function mountSparkWorkspace(root,db,profile,{api={listSparkPharmacies,li
     const rows=await indexPage(x=>api.listSparkBatches(db,profile,selected,x));
     if(disposed||token!==epoch)return;
     rows.sort((a,b)=>(a.productName+' '+a.batch).localeCompare(b.productName+' '+b.batch,'ar'));
-    for(const row of rows)list.set(row.id,row);
+    for(const row of rows){if(list.has(row.id))throw Error('duplicate-catalog-batch');list.set(row.id,row);}
     if(rows.length)addLine();else note.textContent='ما في باتشات متاحة للصيدلية.';
    }catch(err){if(token===epoch)report(err);}
   });

@@ -21,15 +21,21 @@ export async function listSparkPharmacies(db,profile,{pageSize=40,after=null}={}
 export async function listSparkBatches(db,profile,pharmacyId,{pageSize=40,after=null}={}){
  const scope=scoped(db,profile,pageSize);
  guard(okId(pharmacyId),'invalid-pharmacy');
- return page(db,'team_batch_balances',[where('pharmacyId','==',pharmacyId),where('repKey','==',scope),where('approved','==',true)],pageSize,after);
+ const gate=(await getDocFromServer(doc(db,'returns_team_control','current'))).data();
+ guard(gate?.enabled===true&&[1,2].includes(gate.schemaVersion),'intake-closed');
+ if(gate.schemaVersion===1)return page(db,'team_batch_balances',[where('pharmacyId','==',pharmacyId),where('repKey','==',scope),where('approved','==',true)],pageSize,after);
+ const result=await page(db,'team_stock_pages',[where('pharmacyId','==',pharmacyId),where('repKey','==',scope),where('schemaVersion','==',2)],Math.min(pageSize,4),after);
+ const rows=result.rows.flatMap(p=>Object.entries(p.entries||{}).map(([id,item])=>({...item,id,catalogPage:p.id})));
+ guard(rows.length===new Set(rows.map(x=>x.id)).size,'duplicate-catalog-batch');
+ return {rows,after:result.after};
 }
-export async function loadSparkAvailability(db,profile,balanceId){
- scoped(db,profile,1);guard(okId(balanceId),'invalid-batch');
+export async function loadSparkAvailability(db,profile,balanceId,catalogPage){
+ scoped(db,profile,1);guard(okId(balanceId)&&(!catalogPage||okId(catalogPage)),'invalid-batch');
  const [stock,ledger]=await Promise.all([
-  getDocFromServer(doc(db,'team_batch_balances',balanceId)),
-  getDocFromServer(doc(db,'team_batch_ledger',balanceId))
+  getDocFromServer(catalogPage?doc(db,'team_stock_pages',catalogPage):doc(db,'team_batch_balances',balanceId)),
+  getDocFromServer(catalogPage?doc(db,'team_stock_pages',catalogPage,'reservations',balanceId):doc(db,'team_batch_ledger',balanceId))
  ]);
- const total=stock.data()?.totalPurchased, held=ledger.data()?.reserved??0;
+ const total=(catalogPage?stock.data()?.entries?.[balanceId]:stock.data())?.totalPurchased, held=ledger.data()?.reserved??0;
  guard(Number.isSafeInteger(total)&&Number.isSafeInteger(held)&&held>=0&&total>=held,'invalid-ledger');
  return {total,held,available:total-held};
 }

@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.returns-compact.candidate.rules","indexes":"firestore.indexes.json"},"emulators":{"firestore":{"port":8898},"ui":{"enabled":false}}}

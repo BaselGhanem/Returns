@@ -3,6 +3,7 @@
 import {decodeSalesMapping} from '../shared-sales-mapping.mjs';
 const tidy=x=>typeof x==='string'?x.trim().toLocaleLowerCase('ar').replace(/\s+/g,' '):'';
 const safeEmail=x=>typeof x==='string'&&x===x.toLowerCase()&&/^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/.test(x);
+const aggregate=x=>/^([اأإآ]خرين|[اأإآ]خرى|other|others)$/iu.test(x);
 const scoped=new Set(['representative','supervisor']);
 export function planTeamScopes({mapping,profiles,existing}){
  const {pairs,revision}=decodeSalesMapping(mapping), names=new Set(), holds=[], records=[];
@@ -16,6 +17,7 @@ export function planTeamScopes({mapping,profiles,existing}){
  }
  for(const id of [...names].sort()){
   const colon=id.indexOf(':'),role=id.slice(0,colon),scopeKey=id.slice(colon+1),matches=byName.get(id)||[];
+  if(aggregate(scopeKey)){holds.push({role,scopeKey,reason:'aggregate-scope-requires-assignment'});continue;}
   if(matches.length!==1||byEmail.get(matches[0].email)!==1){
    holds.push({role,scopeKey,reason:matches.length?'ambiguous-account':'no-matching-account'});continue;
   }

@@ -4,34 +4,119 @@
       "collectionGroup": "returns_requests",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "supervisorKey", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "supervisorKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "returns_requests",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "repUid", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "repUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "returns_requests",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "repPharmacyKey", "order": "ASCENDING" },
-        { "fieldPath": "supervisorKey", "order": "ASCENDING" }
+        {
+          "fieldPath": "repPharmacyKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "supervisorKey",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "returns_sales_chunks",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "repPharmacyKey", "order": "ASCENDING" },
-        { "fieldPath": "supervisorKey", "order": "ASCENDING" }
+        {
+          "fieldPath": "repPharmacyKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "supervisorKey",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "team_stock_pages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "repKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pharmacyId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "schemaVersion",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "team_return_requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "repUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "repKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "team_return_requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "supervisorKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "team_stock_pages",
+      "fieldPath": "entries",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "team_finance_pages",
+      "fieldPath": "entries",
+      "indexes": []
+    }
+  ]
 }

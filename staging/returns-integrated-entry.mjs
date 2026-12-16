@@ -6,7 +6,6 @@ import {mountSparkWorkspace} from './spark-workspace-view.mjs';
 const role=document.body.dataset.expectedRole||'representative';
 const read=async (name,id)=>(await getDocFromServer(doc(db,name,id))).data();
 const el=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
-const legacy=()=>role==='representative'?import('../app.js?v=returns-intake-stage-1'):import('./returns-live-ui.mjs?v=approvals-2');
 const pin=()=>role==='representative'?document.querySelector('main.returns-workspace'):document.querySelector('main.ra-wrap');
 const edit=()=>{const container=pin(), root=el('section');root.className=role==='representative'?'card':'ra-card';root.dataset.teamWorkspace='';container.replaceChildren(root);return root;};
 const bridge={
@@ -23,15 +22,14 @@ async function boot(){
  if(!account){location.replace('login.html');return;}
  let gate;
  try{gate=await read('returns_team_control','current');}
- catch(err){if(err?.code==='permission-denied'){await legacy();return;}throw err;}
- if(!gate){await legacy();return;}
+ catch(err){if(err?.code!=='permission-denied')throw err;}
  const root=edit();
  const button=el('button','تسجيل الخروج');button.type='button';
  button.onclick=async()=>{try{await logoutReturns();location.replace('login.html');}catch{button.disabled=false;}};
  const body=el('div');root.append(button,body);
  let unmount=()=>{};
  auth.onAuthStateChanged(current=>{if(current?.uid!==account.uid){unmount();body.replaceChildren();location.replace('login.html');}});
- if(gate.enabled!==true||gate.schemaVersion!==1){body.append(el('p','استقبال المرتجعات مغلق حاليا.'));return;}
+ if(gate?.schemaVersion!==2){body.append(el('p','استقبال المرتجعات مغلق حاليا.'));return;}
  let busy=false;
  async function enter(confirm=false){
   if(busy||auth.currentUser?.uid!==account.uid)return;
@@ -40,7 +38,12 @@ async function boot(){
    body.replaceChildren(el('p','عم نتحقق من الصلاحيات...'));
    const readiness=await prepareTeamIdentity(account,bridge,{confirm});
    if(auth.currentUser?.uid!==account.uid)return;
-   if(readiness.ready){unmount=mountSparkWorkspace(body,db,readiness.profile);return;}
+   if(readiness.ready){
+    const latest=await read('returns_team_control','current');
+    if(auth.currentUser?.uid!==account.uid)return;
+    if(latest?.enabled!==true||latest.schemaVersion!==2){body.replaceChildren(el('p','حسابك مؤكد. استقبال المرتجعات مغلق حاليا.'));return;}
+    unmount=mountSparkWorkspace(body,db,readiness.profile);return;
+   }
    if(readiness.reason==='confirm-google-account'){
     const c=el('button','تاكيد حساب Google');c.type='button';c.onclick=()=>enter(true);
     body.replaceChildren(el('p','اكد الحساب المرتبط باسمك مرة وحدة.'),c);return;

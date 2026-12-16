@@ -56,6 +56,16 @@ async function findTier(db,balanceId,position){
  check(integer(prefix),'price-overflow');
  return {id:t.docs[0].id,prefix};
 }
+function findCompactTier(tiers,position){
+ if(position===0)return {id:0,prefix:0};
+ check(Array.isArray(tiers)&&tiers.length>0,'missing-verified-tier');
+ const id=tiers.findIndex(t=>integer(t.start)&&integer(t.end)&&t.start<position&&position<=t.end);
+ const d=tiers[id];
+ check(d&&integer(d.prefixMicros)&&integer(d.unitMicros),'missing-verified-tier');
+ const prefix=d.prefixMicros+(position-d.start)*d.unitMicros;
+ check(integer(prefix),'price-overflow');
+ return {id,prefix};
+}
 async function approveSparkFinance(db,requestId,revision,splits){
  check(Array.isArray(splits),'invalid-split');
  return runTransaction(db,async tx=>{
@@ -64,13 +74,16 @@ async function approveSparkFinance(db,requestId,revision,splits){
   check(r.lines?.length===splits.length&&splits.length>0&&splits.length<=4,'invalid-split');
   let total=0;const writes=[],proofs=[];
   for(const [lastSlot,line] of r.lines.entries()){
-   const {balanceId}=line,{paid:lastPaid,bonus:lastBonus}=splits[lastSlot]||{};
-   check(idOk(balanceId)&&integer(lastPaid)&&integer(lastBonus)&&lastPaid+lastBonus===line.quantity,'invalid-split');
-   const fRef=doc(db,Ledger,balanceId), p=(await tx.get(doc(db,Prices,balanceId))).data(), before=(await tx.get(fRef)).data()||{paid:0,bonus:0};
+   const {balanceId,catalogPage}=line,{paid:lastPaid,bonus:lastBonus}=splits[lastSlot]||{};
+   check(idOk(balanceId)&&(!catalogPage||idOk(catalogPage))&&integer(lastPaid)&&integer(lastBonus)&&lastPaid+lastBonus===line.quantity,'invalid-split');
+   const fRef=catalogPage?doc(db,'team_finance_pages',catalogPage,'charges',balanceId):doc(db,Ledger,balanceId);
+   const raw=(await tx.get(catalogPage?doc(db,'team_finance_pages',catalogPage):doc(db,Prices,balanceId))).data();
+   const p=catalogPage?(raw?.schemaVersion===2&&raw.entries?.[balanceId]?{...raw.entries[balanceId],pharmacyId:raw.pharmacyId,scale:raw.scale,published:true}:null):raw;
+   const before=(await tx.get(fRef)).data()||{paid:0,bonus:0};
    check(p?.published===true&&p.scale===1000000&&p.pharmacyId===r.pharmacyId&&integer(before.paid)&&integer(before.bonus),'missing-verified-prices');
    const paid=before.paid+lastPaid,bonus=before.bonus+lastBonus;
    check(integer(paid)&&integer(bonus)&&paid<=p.paidCapacity&&bonus<=p.bonusCapacity,'split-exceeds-remaining');
-   const [start,end]=await Promise.all([findTier(db,balanceId,before.paid),findTier(db,balanceId,paid)]);
+   const [start,end]=catalogPage?[findCompactTier(p.tiers,before.paid),findCompactTier(p.tiers,paid)]:await Promise.all([findTier(db,balanceId,before.paid),findTier(db,balanceId,paid)]);
    const amountMicros=end.prefix-start.prefix;
    check(integer(amountMicros)&&integer(total+amountMicros),'price-overflow');
    total+=amountMicros;
