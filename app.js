@@ -5,7 +5,7 @@ import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/fire
 import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
 import {decodeSalesMapping, encodeSalesMapping, saveSalesMapping} from './shared-sales-mapping.mjs';
 import { auth, db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, documentId, limit, startAfter, serverTimestamp } from './firebase.js';
-import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js';
+import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js?v=returns-admin-2';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
 const PHARMACIES = `returns_pharmacies`;
@@ -796,7 +796,7 @@ function renderMappingDirectory(){
         if($('userId').value||$('userName').value.trim()||$('userEmail').value.trim()){
           if(!confirm('تبديل الاسم الحالي بالاسم من ملف الربط؟ ما راح ينحفظ اي تعديل من النموذج الحالي.'))return;
         }
-        resetUserForm();$('userName').value=item.name;$('userRole').value=item.role;$('userRole')._searchCombobox?.sync();$('userEmail').focus();
+        openUserForm();$('userName').value=item.name;$('userRole').value=item.role;$('userRole')._searchCombobox?.sync();$('userEmail').focus();
       };
       action.append(button);
     }
@@ -805,7 +805,7 @@ function renderMappingDirectory(){
 function loadMappingDirectoryControls(){
     if(!$('mappingUserDirectory'))return;
     try{mappingUserDirectory=readMappingDirectory(localStorage,currentAccess.email);mappingRosterSaved=mappingUserDirectory.length>0;}catch{mappingUserDirectory=[];}
-    $('pickRosterMapping').onclick=()=> $('salesMappingFile').click();
+    $('pickRosterMapping').onclick=()=> { $('tab-sales')?.click(); $('salesMappingFile').focus(); $('salesMappingFile').click(); };
     $('clearRosterMapping').onclick=()=>{
       mappingUserDirectory=[];mappingRosterLimit=20;
       try{writeMappingDirectory(localStorage,currentAccess.email,[]);}catch{}
@@ -832,8 +832,14 @@ function resetUserForm(){
     $(`userActive`).checked=true;
     $(`userFormTitle`).textContent=`إضافة مستخدم`;
     $(`userEmailHint`).textContent=`أضف بريد حساب Google قبل ما يسجل الدخول.`;
-    $(`cancelUserEdit`).classList.add(`hidden`);
+    $(`userForm`).hidden=true;
     $('userRole')._searchCombobox?.sync();
+}
+
+function openUserForm(){
+    resetUserForm();
+    $(`userForm`).hidden=false;
+    $(`userName`).focus();
 }
 
 function userRoleLabel(role){ return ROLE_LABELS[role] || role; }
@@ -841,13 +847,15 @@ function userRoleLabel(role){ return ROLE_LABELS[role] || role; }
 function renderUsersTable(){
     const target=$(`usersList`);
     if(!target) return;
-    target.innerHTML=adminUsers.length?`<div class="table-wrap"><table class="table users-table"><thead><tr><th>الاسم</th><th>الدور</th><th>الحالة</th><th>حساب Google</th><th>الإجراء</th></tr></thead><tbody id="usersBody">${adminUsers.map(user=>`<tr>
+    const search=text($(`adminUserSearch`)?.value).toLocaleLowerCase();
+    const users=adminUsers.filter(user=>[user.displayName,user.email,userRoleLabel(user.role)].some(value=>String(value).toLocaleLowerCase().includes(search)));
+    target.innerHTML=users.length?`<div class="table-wrap"><table class="table users-table"><thead><tr><th>الاسم</th><th>الدور</th><th>الحالة</th><th>حساب Google</th><th>الإجراء</th></tr></thead><tbody id="usersBody">${users.map(user=>`<tr>
         <td><strong>${escapeHtml(user.displayName)}</strong></td>
         <td>${escapeHtml(userRoleLabel(user.role))}</td>
         <td><span class="status ${user.active?`approved_for_export`:`returned_to_rep`}">${user.active?`فعال`:`موقوف`}</span></td>
         <td><span class="password-protected"><i class="ph ph-google-logo"></i> ${escapeHtml(user.email)}</span></td>
         <td>${user.owner || user.email === currentAccess?.email ? '<span class="muted">حساب محمي</span>' : `<div class="row-actions"><button type="button" class="btn secondary compact" data-edit-user="${escapeHtml(user.id)}"><i class="ph ph-pencil-simple"></i> تعديل</button><button type="button" class="btn danger compact" data-delete-user="${escapeHtml(user.id)}"><i class="ph ph-trash"></i> حذف</button></div>`}</td>
-    </tr>`).join(``)}</tbody></table></div>`:`<div class="empty">لا يوجد مستخدمون.</div>`;
+    </tr>`).join(``)}</tbody></table></div>`:`<div class="empty">${search ? `ما في حساب مطابق للبحث.` : `لا يوجد مستخدمون.`}</div>`;
     target.querySelectorAll(`[data-edit-user]`).forEach(button=>button.onclick=()=>editAdminUser(button.dataset.editUser));
     target.querySelectorAll(`[data-delete-user]`).forEach(button=>button.onclick=()=>removeAdminUser(button.dataset.deleteUser));
 }
@@ -864,13 +872,13 @@ function editAdminUser(id){
     $(`userName`).value=user.displayName;
     $(`userRole`).value=user.role;
     $(`userRole`).disabled=true;
-    $(`userEmail`).value=``;
+    $(`userEmail`).value=user.email;
     $(`userActive`).checked=user.active!==false;
     $(`userFormTitle`).textContent=`تعديل المستخدم`;
-    $(`userEmailHint`).textContent=`البريد ثابت. فيك تعدل الدور أو توقف الدخول.`;
-    $(`cancelUserEdit`).classList.remove(`hidden`);
-    $(`userName`).focus();
-    $(`userManagementCard`)?.scrollIntoView({behavior:`smooth`,block:`start`});
+    $(`userEmailHint`).textContent=`عند تغيير البريد، بينتقل الدخول للعنوان الجديد وبيتوقف بالقديم. الدور والسجلات السابقة ما بيتغيروا.`;
+    $(`userForm`).hidden=false;
+    $(`userRole`)._searchCombobox?.sync();
+    $(`userEmail`).focus();
 }
 
 async function saveAdminUser(){
@@ -878,12 +886,16 @@ async function saveAdminUser(){
     const id=text($(`userId`).value),displayName=text($(`userName`).value),role=text($(`userRole`).value),email=text($(`userEmail`).value),active=$(`userActive`).checked;
     if(!displayName)return showBanner(`أدخل اسم المستخدم.`,`error`);
     if(!role)return showBanner(`اختر الدور.`,`error`);
+    const moving=Boolean(id && id!==email.toLowerCase());
+    if(moving && !confirm(`ننقل صلاحية الدخول من ${id} إلى ${email.toLowerCase()}؟ الحساب القديم ما رح يقدر يدخل.`))return;
     button.disabled=true;
     try{
         await saveUserConfig({id,email,displayName,role,active});
         await refreshAdminUsers();
         resetUserForm();
-        showBanner(id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
+        const approvalRole=[`supervisor`,`returns_manager`,`market_manager`,`finance`].includes(role);
+        const movedMessage=approvalRole?`تم تعديل البريد. خلي صاحب الحساب يأكد بريده الجديد في صفحة دوره، وراجع الربط إذا كان مرتبط بموافقة.`:`تم تعديل البريد وإيقاف الدخول من العنوان القديم.`;
+        showBanner(moving?movedMessage:id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
     }catch(error){showBanner(error.message||`تعذر حفظ المستخدم.`,`error`);}
     finally{button.disabled=false;}
 }
@@ -903,7 +915,9 @@ async function removeAdminUser(id){
 async function initUserManagement(){
     $(`userRole`).innerHTML=Object.entries(ROLE_LABELS).map(([key,label])=>`<option value="${key}">${escapeHtml(label)}</option>`).join(``);
     $(`userForm`).addEventListener(`submit`,event=>{event.preventDefault();saveAdminUser();});
-    $(`cancelUserEdit`).onclick=resetUserForm;
+    $(`openUserForm`).onclick=openUserForm;
+    $(`cancelUserEdit`).onclick=()=>{resetUserForm();$(`openUserForm`).focus();};
+    $(`adminUserSearch`).oninput=renderUsersTable;
     resetUserForm();
     enhanceCombobox($('userRole'),{placeholder:'ابحث عن الدور...'});
     await refreshAdminUsers();
@@ -1052,7 +1066,6 @@ async function wireSalesImportControls(){
 async function initAdmin(){
     currentAccess=await requireReturnsAuth([`admin`]);
     if(!currentAccess){location.replace(`login.html`);return;}
-    $(`adminFirebaseNote`)?.classList.remove(`hidden`);
     document.querySelectorAll(`[data-logout]`).forEach(button=>button.onclick=async event=>{event.preventDefault();await logoutReturns();location.replace(`login.html`);});
     await initUserManagement();
     loadMappingDirectoryControls();
@@ -1060,11 +1073,10 @@ async function initAdmin(){
         if (typeof XLSX === 'undefined') return showBanner('مكتبة Excel ما تحمّلت. حدث الصفحة وجرب كمان مرة.', 'error');
         downloadTemplate();
     }
-    document.querySelectorAll('#downloadTemplate, #downloadTemplateCard').forEach(button => button.onclick = handleTemplateDownload);
+    document.querySelectorAll('#downloadTemplateCard').forEach(button => button.onclick = handleTemplateDownload);
     // Historical import only; leave the reservation ledger closed.
     if(typeof XLSX===`undefined`)showBanner(`مكتبة Excel غير محملة؛ إدارة المستخدمين تعمل لكن رفع Excel غير متاح حالياً.`,`error`);
     else{
-        $(`downloadTemplate`).onclick=downloadTemplate;
         await wireSalesImportControls();
         $(`commitSales`).onclick=commitSales;
         $(`cancelUpload`).onclick=()=>{uploadCancelled=true;$(`cancelUpload`).disabled=true;$(`uploadProgressLabel`).textContent=`سيتم الإيقاف بعد اكتمال الـDocument الحالي...`;};

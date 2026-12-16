@@ -60,14 +60,22 @@ export async function saveUserConfig({id='', email, displayName, role, active}) 
     const key = canonicalEmail(email), name = String(displayName ?? '').trim();
     if (!validEmail(key)) throw new Error('ادخل بريد حساب Google الصحيح.');
     if (!name || name.length>120 || !hasRole(role) || typeof active !== 'boolean') throw new Error('تحقق من الاسم والدور والحالة.');
-    if (id && id !== key) throw new Error('لتغيير البريد، ضيف الحساب الجديد ووقف القديم.');
-    if (key === admin.email) throw new Error('ما فيك تعدل حسابك من هون.');
+    const previous = canonicalEmail(id);
+    if (id && !validEmail(previous)) throw new Error('عنوان الحساب السابق غير صالح.');
+    if (key === admin.email || previous === admin.email) throw new Error('ما فيك تعدل حسابك من هون.');
     await runTransaction(db,async tx => {
-        const target = userRef(key), old = await tx.get(target);
-        if (id && !old.exists()) throw new Error('الحساب ما عاد موجود.');
-        if (!id && old.exists()) throw new Error('الحساب موجود. استخدم تعديل بدال إضافة.');
-        if (old.data()?.owner === true) throw new Error('حساب المالك محمي.');
-        tx.set(target,{displayName:name,role,active,owner:false,updatedAt:serverTimestamp()});
+        const target = userRef(key);
+        const originalRef = previous ? userRef(previous) : target;
+        const original = await tx.get(originalRef);
+        const moving = Boolean(previous && previous !== key);
+        const destination = moving ? await tx.get(target) : original;
+        if (previous && !original.exists()) throw new Error('الحساب ما عاد موجود.');
+        if (original.data()?.owner === true) throw new Error('حساب المالك محمي.');
+        if ((moving || !previous) && destination.exists()) throw new Error('هالبريد مسجل لحساب تاني. ما تم تغيير أي حساب.');
+        const value = {displayName:name,role:previous ? original.data().role : role,active,owner:false,updatedAt:serverTimestamp()};
+        tx.set(target,value);
+        // The email is the access document ID; transfer access atomically without touching any history.
+        if (moving) tx.delete(originalRef);
     });
 }
 export async function deleteUserConfig(id) {

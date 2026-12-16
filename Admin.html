@@ -9,78 +9,78 @@
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="styles.css?v=20260922_p1_v6">
-<link rel="stylesheet" href="returns-workspace.css?v=1"><link rel="stylesheet" href="returns-combobox.css?v=1"></head>
+<link rel="stylesheet" href="returns-workspace.css?v=1"><link rel="stylesheet" href="returns-combobox.css?v=1">
+    <link rel="stylesheet" href="returns-admin.css?v=1">
+</head>
 <body data-page="admin">
-<main class="shell returns-workspace">
+<main class="shell returns-workspace admin-workspace">
     <header class="topbar">
-        <div class="brand"><span class="returns-brand-logo"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="دار الدواء"></span><div><span class="returns-eyebrow">RETURNS / ADMIN</span><h1>مركز إدارة المرتجعات</h1><p>الحسابات، المبيعات التاريخية وسجل الرفع</p></div></div>
-        <div class="actions"><a class="btn secondary" href="login.html" data-logout><i class="ph ph-sign-out"></i> تسجيل الخروج</a><button id="downloadTemplate" class="btn secondary"><i class="ph ph-download-simple"></i> تنزيل قالب Excel</button></div>
+        <div class="brand"><span class="returns-brand-logo"><img src="https://www.dadgroup.com/wp-content/uploads/2023/11/uplift-dad-website-05.png" alt="دار الدواء"></span><div><span class="returns-eyebrow">RETURNS / ADMIN</span><h1>مركز إدارة المرتجعات</h1></div></div>
+        <div class="actions"><a class="btn secondary" href="login.html" data-logout><i class="ph ph-sign-out"></i> تسجيل الخروج</a></div>
     </header>
-    <nav class="returns-jump" aria-label="أقسام الإدارة">
-<a href="#userManagementCard"><b>01</b><span>الحسابات والصلاحيات<small>إضافة، تعديل أو تعطيل الحسابات</small></span></a>
-<a href="#returns-import"><b>02</b><span>المبيعات التاريخية<small>تنزيل القوالب ومراجعة الرفع</small></span></a>
-<a href="#returns-history"><b>03</b><span>سجل الرفع<small>متابعة الملفات والدفعات</small></span></a>
-<a href="staging/returns-approval-admin.html"><b>04</b><span>سلسلة الموافقات<small>تحقق من الطلب واربط حسابات التجربة</small></span></a>
-</nav><div id="banner" class="banner" aria-live="polite"></div>
+    <div role="tablist" class="admin-tabs" aria-label="أقسام الإدارة">
+        <button type="button" id="tab-accounts" role="tab" aria-controls="userManagementCard" aria-selected="true" tabindex="0"><i class="ph ph-users-three" aria-hidden="true"></i>الحسابات</button>
+        <button type="button" id="tab-sales" role="tab" aria-controls="returns-import" aria-selected="false" tabindex="-1"><i class="ph ph-file-xls" aria-hidden="true"></i>المبيعات</button>
+        <button type="button" id="tab-history" role="tab" aria-controls="returns-history" aria-selected="false" tabindex="-1"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>سجل الرفع</button>
+        <button type="button" id="tab-approvals" role="tab" aria-controls="returns-approvals" aria-selected="false" tabindex="-1"><i class="ph ph-flow-arrow" aria-hidden="true"></i>الموافقات</button>
+        <button type="button" id="tab-system" role="tab" aria-controls="returns-system" aria-selected="false" tabindex="-1"><i class="ph ph-gear-six" aria-hidden="true"></i>النظام</button>
+    </div>
+    <div id="banner" class="banner" aria-live="polite"></div>
 
-    <section id="adminFirebaseNote" class="card admin-system-note hidden">
-        <div class="title-row"><div><h2>حدود النظام</h2>
-            <p><strong>المبيعات هنا هي مبيعات تاريخية فعلية للعملاء فقط للتحقق من أهلية المرتجع.</strong> لا يتم استيراد أي طلبية من نظام الطلبيات، ولا يقرأ نظام المرتجعات أي Collection من مشروع الطلبيات.</p>
-            <p>الدخول بجوجل فقط. أضف البريد وحدد الدور، أو اختر مدير النظام لإضافة Admin ثاني.</p>
-        </div></div>
-    </section>
-
-    <section id="allocationMaintenanceCard" class="card hidden">
-        <div class="title-row">
-            <div><h2>سلامة دفتر الكميات</h2><p id="allocationLedgerStatus">جاري فحص دفتر الحجز...</p></div>
-            <button id="rebuildAllocations" type="button" class="btn warning"><i class="ph ph-arrows-clockwise"></i> مزامنة دفتر الكميات</button>
-        </div>
-        <p class="muted">يستخدم هذا الإجراء مرة واحدة فقط عند الانتقال من نسخة أقدم تحتوي مرتجعات موجودة قبل تفعيل الحجز الذري. أثناء المزامنة يفضل عدم إدخال مرتجعات جديدة.</p>
-    </section>
-
-    <section id="userManagementCard" class="card user-management-card">
-        <div class="title-row"><div><span class="returns-step" aria-hidden="true">01</span><span class="returns-kicker">الوصول والصلاحيات</span><h2>إدارة حسابات Google</h2><p>أي تعديل هنا يصبح معتمداً مباشرة في شاشة الدخول. تعطيل المستخدم يمنع دخوله بدون حذف بياناته السابقة.</p></div></div>
-        <form id="userForm" class="user-form-panel" autocomplete="off">
+    <section id="userManagementCard" role="tabpanel" aria-labelledby="tab-accounts" tabindex="0" class="card user-management-card">
+        <div class="admin-heading"><div><span class="admin-label">الوصول والصلاحيات</span><h2>حسابات Google</h2></div><div class="actions"><details class="admin-note"><summary aria-label="معلومات عن الحسابات"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>تعطيل الحساب يوقف الدخول بدون حذف بياناته السابقة. تعديل عنوان Google ينقل الصلاحية للعنوان الجديد ويلغي الدخول بالعنوان القديم.</p></div></details><button type="button" id="openUserForm" class="btn primary"><i class="ph ph-plus" aria-hidden="true"></i> إضافة مستخدم</button></div></div>
+        <form id="userForm" class="user-form-panel" autocomplete="off" hidden>
             <input id="userId" type="hidden">
-            <div class="title-row user-form-title-row"><div><h3 id="userFormTitle">إضافة مستخدم</h3><p id="userEmailHint">أضف بريد حساب Google.</p></div></div>
+            <div class="title-row user-form-title-row"><div><h3 id="userFormTitle">إضافة مستخدم</h3><details class="admin-note"><summary aria-label="تعليمات تعديل البريد"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p id="userEmailHint">أضف بريد حساب Google.</p></div></details></div></div>
             <div class="grid user-form-grid">
                 <div class="field wide"><label for="userName">الاسم</label><input id="userName" type="text" autocomplete="off" placeholder="اسم المستخدم"></div>
                 <div class="field"><label for="userRole">الدور</label><select id="userRole"></select></div>
                 <div class="field wide"><label for="userEmail">حساب Google</label><input id="userEmail" type="email" dir="ltr" autocomplete="off" required></div>
-                <label class="user-active-toggle"><input id="userActive" type="checkbox" checked><span><strong>المستخدم فعال</strong><small>إلغاء التفعيل يمنع تسجيل الدخول فوراً</small></span></label>
+                <label class="user-active-toggle"><input id="userActive" type="checkbox" checked><span><strong>المستخدم فعال</strong></span></label>
             </div>
-            <div class="row-actions user-form-actions"><button id="saveUser" type="submit" class="btn primary"><i class="ph ph-floppy-disk"></i> حفظ المستخدم</button><button id="cancelUserEdit" type="button" class="btn secondary hidden"><i class="ph ph-x"></i> إلغاء التعديل</button></div>
+            <div class="row-actions user-form-actions"><button id="saveUser" type="submit" class="btn primary"><i class="ph ph-floppy-disk"></i> حفظ المستخدم</button><button id="cancelUserEdit" type="button" class="btn secondary"><i class="ph ph-x"></i> إلغاء</button></div>
         </form>
+        <label class="field admin-user-search" for="adminUserSearch"><span>بحث في الحسابات</span><input id="adminUserSearch" type="search" placeholder="الاسم أو البريد أو الدور"></label>
+        <div id="usersList" class="users-list"><div class="empty">جاري تحميل المستخدمين...</div></div>
+        <details class="admin-section-fold"><summary><i class="ph ph-users" aria-hidden="true"></i> الأسماء من ملف الربط</summary>
         <div id="mappingUserDirectory" class="user-form-panel">
-            <div class="title-row"><div><h3>الأسماء من ملف الربط</h3><p>المندوبون والمشرفون من ورقة Supervisors. باقي الأدوار تضاف يدويا.</p></div>
+            <div class="title-row"><details class="admin-note"><summary aria-label="معلومات عن الأسماء"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>المندوبون والمشرفون من ورقة Supervisors. باقي الأدوار تضاف يدويا.</p></div></details>
             <div class="actions"><button type="button" id="pickRosterMapping" class="btn secondary">اختيار ملف الربط</button><button type="button" id="clearRosterMapping" class="btn secondary hidden">إزالة القائمة من هذا المتصفح</button></div></div>
             <p id="mappingRosterSummary" class="muted" role="status"></p>
             <div id="mappingRosterFilters" class="field hidden"><label for="mappingRosterSearch">بحث بالاسم</label><input id="mappingRosterSearch" type="search" autocomplete="off" placeholder="اسم المندوب أو المشرف"></div>
             <div id="mappingRosterRows"></div><button type="button" id="mappingRosterMore" class="btn secondary hidden">عرض المزيد</button>
         </div>
-        <h3>حسابات Google المسجلة للدخول</h3>
-        <div id="usersList" class="users-list"><div class="empty">جاري تحميل المستخدمين...</div></div>
+        </details>
     </section>
 
-    <section class="card returns-template" aria-labelledby="salesTemplateTitle">
-        <div class="title-row"><div><h2 id="salesTemplateTitle">قالب المبيعات التاريخية</h2>
-        <p>عبي بياناتك في ورقة Sales. ورقة Example فيها سطر وهمي للتوضيح، ما تنسخه على Sales.</p></div>
-        <button type="button" id="downloadTemplateCard" class="btn secondary">تنزيل قالب Excel</button></div>
-        <p>تاريخ البيع يقبل DD-MM-YYYY أو YYYY-MM-DD أو خلية تاريخ Excel. خلي كود الصيدلية كنص إذا بيبدأ بصفر. رقم الفاتورة اختياري بالملفات القديمة، وحط 0 للبونص إذا ما في بونص.</p>
-        <p class="muted">الرفع متاح للـAdmin فقط. دورة المرتجعات غير مفعلة بعد.</p>
-    </section>
-
-<section id="returns-import" class="card">
-    <div class="title-row"><div><span class="returns-step" aria-hidden="true">02</span><span class="returns-kicker">الاستيراد</span><h2>رفع المبيعات التاريخية</h2><p>اختار ملف XLSX، راجع المعاينة، وبعدها اعتمد الرفع. الملف نفسه ما بينحسب مرتين.</p></div></div>
-    <div class="title-row"><div><h3>ملف الربط</h3><p>اعتمد ملف الربط مرة واحدة على مستوى النظام. ورقة Supervisors تربط المندوب بالمشرف. اسم الصنف وحده كاف في ملف المبيعات.</p></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
+    <section id="returns-import" role="tabpanel" aria-labelledby="tab-sales" tabindex="0" hidden class="card">
+        <div class="admin-heading"><div><span class="admin-label">الاستيراد</span><h2>المبيعات التاريخية</h2></div><div class="actions"><details class="admin-note"><summary aria-label="تعليمات ملف المبيعات"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>عبي بياناتك في ورقة Sales. ورقة Example للتوضيح فقط. التاريخ يقبل DD-MM-YYYY أو YYYY-MM-DD أو خلية تاريخ Excel. خلي كود الصيدلية كنص اذا بيبدأ بصفر. رقم الفاتورة اختياري بالملفات القديمة. حط 0 اذا ما في بونص.</p><p>راجع المعاينة قبل الاعتماد. الملف نفسه ما بينحسب مرتين.</p></div></details><button type="button" id="downloadTemplateCard" class="btn secondary">تنزيل قالب Excel</button></div></div>
+        <div class="admin-upload-block">
+            <div class="title-row"><div class="admin-with-note"><h3>ملف الربط</h3><details class="admin-note"><summary aria-label="تعليمات ملف الربط"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>اعتمد ملف الربط مرة واحدة على مستوى النظام. ورقة Supervisors تربط المندوب بالمشرف. اسم الصنف وحده كاف في ملف المبيعات.</p></div></details></div><button type="button" id="downloadMappingTemplate" class="btn secondary">تنزيل قالب الربط</button></div>
     <div class="field"><label for="salesMappingFile">اختيار ملف الربط XLSX لأول مرة أو للاستبدال</label><input id="salesMappingFile" type="file" accept=".xlsx"><p id="salesMappingStatus" aria-live="polite">عم نتحقق من ملف الربط المعتمد...</p><div class="actions"><button type="button" id="saveSalesMapping" class="btn primary" disabled>اعتماد الربط</button><button type="button" id="discardSalesMapping" class="btn secondary hidden">إلغاء الاختيار</button></div></div>
+        </div>
+        <div class="admin-upload-block">
     <div class="field"><label for="salesFile">ملف المبيعات</label><input type="file" id="salesFile" accept=".xlsx"></div>
     <div id="preview" aria-live="polite"></div>
     <div class="actions"><button type="button" id="commitSales" class="btn primary" disabled>اعتماد الرفع</button><button type="button" id="cancelUpload" class="btn secondary" disabled>إيقاف مؤقت</button></div>
     <div id="uploadProgress" class="hidden"><div id="uploadProgressLabel" aria-live="polite"></div><div id="uploadProgressCount"></div><div class="upload-progress-track"><div id="uploadProgressBar" class="upload-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div></div></div>
+        </div>
 </section>
-<section id="returns-history" class="card"><span class="returns-step" aria-hidden="true">03</span><span class="returns-kicker">النشاط</span><h2>سجل الرفع</h2><div id="uploadLogs"></div></section>
+<section id="returns-history" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden class="card"><div class="admin-heading"><div><span class="admin-label">النشاط</span><h2>سجل الرفع</h2></div><details class="admin-note"><summary aria-label="معلومات عن السجل"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>يعرض السجل آخر 50 عملية رفع مع حالة كل ملف.</p></div></details></div><div id="uploadLogs"></div></section>
+<section id="returns-approvals" role="tabpanel" aria-labelledby="tab-approvals" tabindex="0" hidden class="card"><div class="admin-heading"><div><span class="admin-label">متابعة الطلبات</span><h2>سلسلة الموافقات</h2></div><details class="admin-note"><summary aria-label="عن سلسلة الموافقات"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>تستخدم صفحة الربط الحالية للتحقق من الطلب وربط حسابات الموافقات. تغيير بريد حساب موافقة قد يتطلب تأكيد الحساب الجديد ومراجعة الربط.</p></div></details></div><a class="btn primary" href="staging/returns-approval-admin.html"><i class="ph ph-flow-arrow" aria-hidden="true"></i> فتح صفحة الربط</a></section>
+<section id="returns-system" role="tabpanel" aria-labelledby="tab-system" tabindex="0" hidden class="card"><div class="admin-heading"><div><span class="admin-label">صيانة</span><h2>إعدادات النظام</h2></div><details class="admin-note"><summary aria-label="حدود النظام"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>تستخدم المبيعات التاريخية للتحقق من أهلية المرتجع فقط. النظام لا يستورد طلبيات ولا يقرأ من مشروع الطلبيات. تسجيل الدخول بحساب Google فقط.</p></div></details></div>
+    <div class="admin-upload-block"><div class="title-row"><div><h3>تسجيل الدخول</h3><span class="muted">Google</span></div><a class="btn secondary" href="#userManagementCard">إدارة الحسابات</a></div></div>
+    <div id="allocationMaintenanceCard" class="card hidden">
+        <div class="title-row">
+            <div><h2>سلامة دفتر الكميات</h2><p id="allocationLedgerStatus">جاري فحص دفتر الحجز...</p></div>
+            <button id="rebuildAllocations" type="button" class="btn warning"><i class="ph ph-arrows-clockwise"></i> مزامنة دفتر الكميات</button>
+        </div>
+        <details class="admin-note"><summary aria-label="تحذير مزامنة دفتر الكميات"><span aria-hidden="true">!</span></summary><div class="admin-note-text"><p>يستخدم هذا الإجراء مرة واحدة فقط عند الانتقال من نسخة أقدم تحتوي مرتجعات موجودة قبل تفعيل الحجز الذري. أثناء المزامنة يفضل عدم إدخال مرتجعات جديدة.</p></div></details>
+    </div>
+
+</section>
 </main>
-<script type="module" src="app.js?v=returns-suggest-1"></script>
+<script type="module" src="returns-admin-tabs.mjs?v=1"></script>
+<script type="module" src="app.js?v=returns-admin-2"></script>
 </body>
 </html>
