@@ -5,7 +5,7 @@ import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/fire
 import {mappingDirectory, readMappingDirectory, writeMappingDirectory, matchMappingUsers} from './admin-mapping-users.mjs';
 import {decodeSalesMapping, encodeSalesMapping, saveSalesMapping} from './shared-sales-mapping.mjs';
 import { auth, db, collection, getDocFromServer, getDocs, query, where, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, runTransaction, orderBy, documentId, limit, startAfter, serverTimestamp } from './firebase.js';
-import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js?v=returns-admin-2';
+import { ROLE_LABELS, loginWithGoogle, logoutReturns, requireReturnsAuth, pageForRole, listUserConfigs, saveUserConfig, deleteUserConfig } from './auth.js?v=returns-admin-3';
 
 const SALES_CHUNKS = `returns_sales_chunks`;
 const PHARMACIES = `returns_pharmacies`;
@@ -890,12 +890,13 @@ async function saveAdminUser(){
     if(moving && !confirm(`ننقل صلاحية الدخول من ${id} إلى ${email.toLowerCase()}؟ الحساب القديم ما رح يقدر يدخل.`))return;
     button.disabled=true;
     try{
-        await saveUserConfig({id,email,displayName,role,active});
+        const change=await saveUserConfig({id,email,displayName,role,active});
         await refreshAdminUsers();
         resetUserForm();
-        const approvalRole=[`supervisor`,`returns_manager`,`market_manager`,`finance`].includes(role);
-        const movedMessage=approvalRole?`تم تعديل البريد. خلي صاحب الحساب يأكد بريده الجديد في صفحة دوره، وراجع الربط إذا كان مرتبط بموافقة.`:`تم تعديل البريد وإيقاف الدخول من العنوان القديم.`;
-        showBanner(moving?movedMessage:id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
+        const movedMessage=change.scopeTransferred?`تم تعديل البريد ونقل نطاق المرتجعات للبريد الجديد.`:`تم تعديل البريد وإيقاف الدخول من العنوان القديم.`;
+        if(change.scopePending){
+            showBanner(`تم تعديل البريد، بس نطاق المرتجعات ما انتقل. افتح صفحة ربط الفريق لإعادة الربط.`,`error`);
+        } else showBanner(moving?movedMessage:id?`تم تحديث المستخدم بنجاح.`:`تمت إضافة المستخدم بنجاح.`,`success`);
     }catch(error){showBanner(error.message||`تعذر حفظ المستخدم.`,`error`);}
     finally{button.disabled=false;}
 }

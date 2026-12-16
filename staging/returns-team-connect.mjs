@@ -47,15 +47,14 @@ bind(link,async()=>{
   guard(names,'ملف الربط تغير. حدث الصفحة.');
   const accounts=rolePair(names,users.docs.map(d=>({...d.data(),id:d.id})));
   await runTransaction(db,async tx=>{
-    const profileRefs=accounts.map(a=>ref('returns_access',a.id)), scopeRefs=accounts.map(a=>ref('returns_team_scopes',a.id)), supervisorProof=ref('returns_approval_identities',accounts[1].id);
-    const [m,g,p0,p1,s0,s1,proof]=await Promise.all([mappingRef,gateRef,...profileRefs,...scopeRefs,supervisorProof].map(r=>tx.get(r)));
+    const profileRefs=accounts.map(a=>ref('returns_access',a.id)), scopeRefs=accounts.map(a=>ref('returns_team_scopes',a.id));
+    const [m,g,p0,p1,s0,s1]=await Promise.all([mappingRef,gateRef,...profileRefs,...scopeRefs].map(r=>tx.get(r)));
     const fresh=decodeSalesMapping(m.data());
     guard(auth.currentUser?.uid===admin.uid&&g.data()?.enabled!==true&&fresh.revision===initial.revision&&fresh.pairs.some(n=>n[0]===names[0]&&n[1]===names[1]),'الربط تغير او الارسال مفتوح. ما كتبنا شي.');
-    guard(proof.data()?.role==='supervisor'&&typeof proof.data()?.uid==='string'&&proof.data().uid.length>0,'المشرف المطابق ما اكد حسابه بعد.');
     [p0,p1].forEach((p,i)=>guard(p.data()?.active===true&&p.data()?.role===accounts[i].role&&key(p.data()?.displayName)===accounts[i].scopeKey,'الحساب تغير. ما كتبنا شي.'));
     [s0,s1].forEach((s,i)=>guard(!s.exists()||same(s.data(),accounts[i]),'في نطاق مختلف مسجل. ما استبدلنا شي.'));
     [s0,s1].forEach((s,i)=>{if(!s.exists())tx.set(scopeRefs[i],{enabled:true,role:accounts[i].role,scopeKey:accounts[i].scopeKey,updatedAt:serverTimestamp()});});
   });
-  status.textContent='تم ربط '+names[0]+' مع '+names[1]+'. دخول المندوب بحسابه على صفحة المندوب كافي.';
+  status.textContent='تم ربط '+names[0]+' مع '+names[1]+'. وقت التشغيل، كل واحد بيدخل بحساب Google المسجل. ما في تأكيد اضافي.';
 });
 void render().catch(e=>{status.textContent=e.code==='permission-denied'?'تعذر قراءة الصلاحيات. جرب حساب Google الصحيح.':e.message;});

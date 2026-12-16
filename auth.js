@@ -63,7 +63,7 @@ export async function saveUserConfig({id='', email, displayName, role, active}) 
     const previous = canonicalEmail(id);
     if (id && !validEmail(previous)) throw new Error('عنوان الحساب السابق غير صالح.');
     if (key === admin.email || previous === admin.email) throw new Error('ما فيك تعدل حسابك من هون.');
-    await runTransaction(db,async tx => {
+    const moveScope = await runTransaction(db,async tx => {
         const target = userRef(key);
         const originalRef = previous ? userRef(previous) : target;
         const original = await tx.get(originalRef);
@@ -73,10 +73,37 @@ export async function saveUserConfig({id='', email, displayName, role, active}) 
         if (original.data()?.owner === true) throw new Error('حساب المالك محمي.');
         if ((moving || !previous) && destination.exists()) throw new Error('هالبريد مسجل لحساب تاني. ما تم تغيير أي حساب.');
         const value = {displayName:name,role:previous ? original.data().role : role,active,owner:false,updatedAt:serverTimestamp()};
+        let scope = null;
+        if(moving && (value.role==='representative' || value.role==='supervisor')){
+            const scopeRef=(address)=>doc(db,'returns_team_scopes',address);
+            const [oldScope,newScope]=await Promise.all([tx.get(scopeRef(previous)),tx.get(scopeRef(key))]);
+            const s=oldScope.data(), d=newScope.data();
+            if(s?.enabled===true&&s.role===value.role&&s.scopeKey===normalizedKey(original.data().displayName)){
+                if(s.scopeKey!==normalizedKey(name))throw new Error('لتغيير الاسم والنطاق، عدل البريد لوحده اولا حتى يظل الربط واضح.');
+                if(d&&(d.role!==s.role||d.scopeKey!==s.scopeKey))throw new Error('البريد الجديد عنده نطاق مختلف. ما غيرنا الحساب.');
+                scope={role:s.role,scopeKey:s.scopeKey,enabled:active};
+            }
+        }
         tx.set(target,value);
-        // The email is the access document ID; transfer access atomically without touching any history.
         if (moving) tx.delete(originalRef);
+        return scope;
     });
+    if(!moveScope)return {scopeTransferred:false};
+    try{
+        await runTransaction(db,async tx=>{
+            const sr=doc(db,'returns_team_scopes',key);
+            const [profile,scope]=await Promise.all([tx.get(userRef(key)),tx.get(sr)]);
+            const p=profile.data(), old=scope.data();
+            if(!p||p.role!==moveScope.role||normalizedKey(p.displayName)!==moveScope.scopeKey||p.active!==moveScope.enabled)
+                throw new Error('تغير الحساب اثناء نقل النطاق.');
+            if(old&&(old.role!==moveScope.role||old.scopeKey!==moveScope.scopeKey))
+                throw new Error('صار في نطاق آخر للبريد الجديد.');
+            if(!old||old.enabled!==moveScope.enabled)tx.set(sr,{...moveScope,updatedAt:serverTimestamp()});
+        });
+        return {scopeTransferred:true};
+    }catch(error){
+        return {scopeTransferred:false,scopePending:true};
+    }
 }
 export async function deleteUserConfig(id) {
     const admin = await adminAccess();
