@@ -117,13 +117,14 @@ function buildSparkPriceTiers(rows){
  return {pharmacyId,product,batch,scale,paidCapacity,bonusCapacity,tiers};
 }
 
-const manifestLimit=100, chunkLimit=6000;
+const manifestLimit=100, chunkLimit=12000, sampleLimit=1000;
 const by=id=>document.getElementById(id);
 const chunksRef=collection(db,'returns_sales_chunks');
 const completeRef=query(collection(db,'returns_imports'),where('status','==','completed'),limit(manifestLimit+1));
 const toData=d=>({...d.data(),id:d.id});
 const signature=rows=>JSON.stringify(rows.map(x=>[x.id,x.documents,x.records,x.completedAt?.toMillis?.()]).sort((a,b)=>a[0].localeCompare(b[0])));
 const failures={
+  'no-sample':'ما لقيت سجلات باسم أجود في الدفعات المكتملة ضمن نطاق الفحص المحدد.',
   'empty-sources':'ما في دفعات مكتملة للفحص.',
   'source-budget':'القراءة الكاملة بتتجاوز سقف الفحص. ما تم سحب تفاصيل المبيعات.',
   'incomplete-snapshot':'عدد سجلات المبيعات أو أجزاء الرفع لا يطابق الدفعات المكتملة.',
@@ -168,19 +169,42 @@ async function run(){
   status.textContent='عم نقرأ الدفعات المكتملة...';
   const manifests=(await getDocsFromServer(completeRef)).docs.map(toData);
   if(!manifests.length)throw Error('empty-sources');
-  const budget=manifests.reduce((n,x)=>Number.isSafeInteger(x.documents)&&x.documents>0?n+x.documents:Infinity,0);
-  if(manifests.length>manifestLimit||budget>chunkLimit)throw Error('source-budget');
+  const validReceipts=manifests.every(x=>Number.isSafeInteger(x.documents)&&x.documents>0&&Number.isSafeInteger(x.records)&&x.records>0);
+  const budget=validReceipts?manifests.reduce((n,x)=>n+x.documents,0):Infinity;
+  const sample=!validReceipts||manifests.length>manifestLimit||budget>chunkLimit;
+  if(manifests.length>manifestLimit)throw Error('source-budget');
+  fact('الدفعات المكتملة',manifests.length);
+  if(validReceipts){
+    fact('السجلات المسجلة في إيصالات الرفع',manifests.reduce((n,x)=>n+x.records,0));
+    fact('أجزاء المبيعات المسجلة',budget);
+  }
   const chunks=[];
-  for(const [index,m] of manifests.entries()){
-   status.textContent='عم نفحص دفعة '+(index+1)+' من '+manifests.length+'...';
-   const rows=(await getDocsFromServer(query(chunksRef,where('sourceUploadId','==',m.id),limit(m.documents+1)))).docs.map(toData);
-   if(rows.length!==m.documents)throw Error('incomplete-snapshot');
-   chunks.push(...rows);
+  let sources=manifests, caption='كل الدفعات المكتملة';
+  if(sample){
+    status.textContent='الفحص الكامل فوق الحد أو إيصالاته ناقصة. عم نفحص نطاق المندوب أجود فقط.';
+    const sampleRows=(await getDocsFromServer(query(chunksRef,where('repKey','in',['أجود التلهوني','اجود التلهوني']),limit(sampleLimit+1)))).docs.map(toData);
+    if(sampleRows.length>sampleLimit)throw Error('source-budget');
+    const eligible=new Set(manifests.map(m=>m.id));
+    chunks.push(...sampleRows.filter(c=>eligible.has(c.sourceUploadId)));
+    sources=manifests.flatMap(m=>{
+      const subset=chunks.filter(c=>c.sourceUploadId===m.id);
+      return subset.length?[{...m,documents:subset.length,completedDocuments:subset.length,records:subset.reduce((n,c)=>n+(Array.isArray(c.records)?c.records.length:0),0)}]:[];
+    });
+    if(!sources.length)throw Error('no-sample');
+    caption='أجود التلهوني فقط (مش كل الصيدليات)';
+  }else{
+    for(const [index,m] of manifests.entries()){
+      status.textContent='عم نفحص دفعة '+(index+1)+' من '+manifests.length+'...';
+      const rows=(await getDocsFromServer(query(chunksRef,where('sourceUploadId','==',m.id),limit(m.documents+1)))).docs.map(toData);
+      if(rows.length!==m.documents)throw Error('incomplete-snapshot');
+      chunks.push(...rows);
+    }
   }
   const later=(await getDocsFromServer(completeRef)).docs.map(toData);
   if(signature(manifests)!==signature(later))throw Error('changed-during-read');
-  const source=projectCompletedSales(manifests,chunks), report=balancesReport(source);
-  fact('الدفعات المكتملة',manifests.length);fact('سجلات المبيعات',source.processed);
+  fact('نطاق الفحص',caption);
+  const source=projectCompletedSales(sources,chunks), report=balancesReport(source);
+  fact('سجلات المبيعات المفحوصة',source.processed);
   fact('الصيدليات',report.pharmacies);fact('أرصدة صيدلية / صنف / باتش',report.batches);
   fact('الوحدات المباعة قبل أي حجوزات',report.sellable);fact('وحدات البونص',report.bonus);
   fact('أرصدة اجتازت مطابقة الكمية والسعر',report.passed);
@@ -188,7 +212,7 @@ async function run(){
   fact('صيدليات مرتبطة بأكثر من مندوب أو مشرف',report.conflicts);
   const labels={'same-day-price-review-required':'أرصدة بأكثر من سعر في اليوم نفسه','invalid-sale-line':'أرصدة فيها تاريخ أو سطر بيع غير صالح','invalid-unit-price':'أرصدة بسعر غير صالح','precision-review-required':'أرصدة بحاجة مراجعة دقة السعر','quantity-mismatch':'أرصدة فيها فرق كمية'};
   for(const [code,count] of Object.entries(report.held))fact(labels[code]||'أرصدة تحتاج مراجعة سعرية إضافية',count);
-  status.textContent='خلص فحص المبيعات المرفوعة. هيدا مش فحص للحجوزات الحالية، وما تم تعديل أي شي.';
+  status.textContent=(sample?'خلص فحص نطاق أجود، مش كل الصيدليات.':'خلص فحص كل المبيعات المرفوعة.')+' هيدا مش فحص للحجوزات الحالية، وما تم تعديل أي شي.';
  }catch(e){status.textContent=failures[e.code]||failures[e.message]||'ما قدرنا نكمل فحص البيانات من الخادم.';}
  finally{button.disabled=false;}
 }
