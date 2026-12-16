@@ -1,0 +1,842 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function admin() {
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/returns_access/$(myEmail()))
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role == 'admin';
+    }
+    function validAccess() {
+      let u = request.resource.data;
+      return u.keys().hasOnly(['displayName','role','active','owner','updatedAt'])
+        && u.keys().hasAll(['displayName','role','active','owner','updatedAt'])
+        && u.displayName is string && u.displayName.size() > 0 && u.displayName.size() <= 120
+        && u.role in ['representative','supervisor','returns_manager','market_manager','finance','reports','admin']
+        && u.active is bool && u.owner == false && u.updatedAt == request.time;
+    }
+    match /returns_access/{email} {
+      allow get: if verifiedGoogle() && (myEmail() == email || admin());
+      allow list: if admin();
+      allow create: if admin() && myEmail() != email && email == email.lower() && validAccess();
+      allow update: if admin() && myEmail() != email && resource.data.owner == false && validAccess();
+      allow delete: if admin() && myEmail() != email && resource.data.owner == false;
+    }
+    // Additive preparation for team access. It does not authorize a real return.
+    function teamScopeRole(role) {
+      return role in ['representative','supervisor'];
+    }
+    function myTeamScope() {
+      return get(/databases/$(database)/documents/returns_team_scopes/$(myEmail())).data;
+    }
+    function validTeamScope(email, data) {
+      let profile = get(/databases/$(database)/documents/returns_access/$(email)).data;
+      return email == email.lower()
+        && data.keys().hasOnly(['role','scopeKey','enabled','updatedAt'])
+        && data.keys().hasAll(['role','scopeKey','enabled','updatedAt'])
+        && teamScopeRole(data.role) && profile.role == data.role
+        && data.scopeKey is string && data.scopeKey.size() > 0 && data.scopeKey.size() <= 120
+        && data.scopeKey.matches('^\\S(?:.*\\S)?$')
+        && data.enabled is bool && (!data.enabled || profile.active == true)
+        && data.updatedAt == request.time;
+    }
+    match /returns_team_scopes/{email} {
+      allow get: if admin() || (verifiedGoogle() && email == myEmail()
+        && get(/databases/$(database)/documents/returns_access/$(email)).data.active == true
+        && resource.data.role == get(/databases/$(database)/documents/returns_access/$(email)).data.role);
+      allow list: if admin();
+      allow create, update: if admin() && validTeamScope(email,request.resource.data);
+      allow delete: if false;
+    }
+    match /returns_approval_identities/{email} {
+      allow get: if admin() || (verifiedGoogle() && email == myEmail());
+      allow list: if false;
+      allow create: if verifiedGoogle() && email == myEmail()
+        && get(/databases/$(database)/documents/returns_access/$(myEmail())).data.active == true
+        && request.resource.data.keys().hasOnly(['uid', 'role', 'confirmedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && (request.resource.data.role in ['returns_manager','supervisor','market_manager','finance']
+          || (request.resource.data.role == 'representative'
+            && myTeamScope().enabled == true && myTeamScope().role == 'representative'))
+        && request.resource.data.role == get(/databases/$(database)/documents/returns_access/$(myEmail())).data.role
+        && request.resource.data.confirmedAt == request.time;
+      allow update, delete: if false;
+    }
+    function validImport(uploadId) {
+      let d = request.resource.data;
+      return d.fileHash is string && d.fileHash.matches('[0-9a-f]{64}')
+        && uploadId == 'upload_' + d.fileHash && d.hashAlgorithm == 'SHA-256'
+        && d.fileName is string && d.fileName.size() <= 255
+        && d.records is int && d.records > 0
+        && d.pharmacies is int && d.pharmacies > 0 && d.pharmacies <= d.records
+        && d.documents is int && d.documents >= d.pharmacies && d.documents <= d.records
+        && d.startedAt is timestamp && d.updatedAt == request.time
+        && d.status in ['uploading','paused','completed']
+        && (d.status != 'completed' || (d.completedDocuments == d.documents && d.completedAt == request.time));
+    }
+    match /returns_imports/{uploadId} {
+      allow get, list: if admin();
+      allow create: if admin() && validImport(uploadId) && request.resource.data.status == 'uploading';
+      allow update: if admin() && resource.data.status != 'completed' && validImport(uploadId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','completedDocuments','completedAt']);
+    }
+    match /returns_sales_chunks/{chunkId} {
+      function validChunk() {
+        let d = request.resource.data;
+        let upload = get(/databases/$(database)/documents/returns_imports/$(d.sourceUploadId)).data;
+        return d.id == chunkId && d.records is list && d.records.size() > 0 && d.records.size() <= 160
+          && d.repPharmacyKey is string && d.repPharmacyKey.size() <= 402
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && upload.status == 'uploading' && upload.fileHash == d.sourceFileHash
+          && d.sourceUploadId == 'upload_' + d.sourceFileHash;
+      }
+      allow get, list: if admin();
+      allow create: if admin() && validChunk();
+    }
+    match /returns_pharmacies/{pharmacyId} {
+      allow get, list: if admin();
+      allow create, update: if admin() && request.resource.data.repPharmacyKey is string
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Exact one-pharmacy representative pilot. No other access changes.
+    function launchPath() {
+      return /databases/$(database)/documents/returns_workflow_control/single_trial;
+    }
+    function launch() { return get(launchPath()).data; }
+    function legacyPilotAllowed() {
+      let path = /databases/$(database)/documents/returns_team_control/current;
+      return !exists(path) || get(path).data.get('enabled',false) != true;
+    }
+    function launchOpen() {
+      return legacyPilotAllowed() && exists(launchPath()) && launch().enabled == true && request.time < launch().expiresAt
+        && get(activePilotPath()).data.generation == launch().generation;
+    }
+    function validLaunchActor(uid) {
+      return uid is string && uid.size() > 0 && uid.size() <= 128;
+    }
+    function validLaunchActors(actors, repUid) {
+      let values = [actors.get('representative',''), actors.get('returns_manager',''), actors.get('supervisor',''),
+        actors.get('market_manager',''), actors.get('finance','')].removeAll(['']);
+      return actors is map && actors.keys().hasOnly(['representative','returns_manager','supervisor','market_manager','finance'])
+        && validLaunchActor(actors.get('representative','')) && actors.representative == repUid
+        && (!('returns_manager' in actors) || validLaunchActor(actors.returns_manager))
+        && (!('supervisor' in actors) || validLaunchActor(actors.supervisor))
+        && (!('market_manager' in actors) || validLaunchActor(actors.market_manager))
+        && (!('finance' in actors) || validLaunchActor(actors.finance))
+        && values.toSet().size() == values.size();
+    }
+    function admitApprovers(before, after) {
+      return before.enabled == true && after.enabled == true && after.updatedAt == request.time
+        && after.diff(before).affectedKeys().hasOnly(['actors','updatedAt'])
+        && validLaunchActors(after.actors,before.actors.representative)
+        && after.actors.diff(before.actors).removedKeys().size() == 0
+        && after.actors.diff(before.actors).changedKeys().size() == 0
+        && after.actors.diff(before.actors).addedKeys().size() > 0;
+    }
+    // Restore the same bounded pilot once; never changes the request or its stock scope.
+    function resumeExistingApproval(before, after) {
+      return before.enabled == true && after.enabled == true
+        && !('approvalResumeAt' in before) && before.expiresAt <= request.time
+        && after.approvalResumeAt == request.time && after.updatedAt == request.time
+        && after.expiresAt is timestamp && after.expiresAt > request.time
+        && after.expiresAt <= request.time + duration.value(1,'h')
+        && after.diff(before).affectedKeys().hasOnly(['actors','updatedAt','expiresAt','approvalResumeAt'])
+        && after.actors.keys().hasAll(['representative','returns_manager','supervisor','market_manager','finance'])
+        && validLaunchActors(after.actors,before.actors.representative)
+        && after.actors.diff(before.actors).removedKeys().size() == 0
+        && after.actors.diff(before.actors).changedKeys().size() == 0
+        && get(activePilotPath()).data.generation == before.generation;
+    }
+    function validLaunch(d) {
+      let pharmacy = get(sparkPharmacyPath(d.pharmacyId)).data;
+      let stock = get(sparkStockPath(d.balanceId)).data;
+      let g = get(pilotPath(d.generation)).data;
+      let prices = get(/databases/$(database)/documents/spark_finance_prices/$(d.balanceId)).data;
+      return d.keys().hasOnly(['enabled','expiresAt','updatedAt','requestId','generation','pharmacyId','balanceId','actors'])
+        && d.enabled == true && d.updatedAt == request.time
+        && d.expiresAt is timestamp && d.expiresAt > request.time && d.expiresAt <= request.time + duration.value(1, 'd')
+        && d.requestId is string && d.requestId.matches('trial_[a-f0-9]{32}')
+        && d.generation is string && d.generation == get(activePilotPath()).data.generation && g.sealed == true
+        && d.pharmacyId is string && g.pharmacyIds == [d.pharmacyId] && pharmacy.pilotGeneration == d.generation && pharmacy.enabled == true
+        && d.balanceId is string && stock.pharmacyId == d.pharmacyId && stock.pilotGeneration == d.generation && stock.approved == true
+        && prices.published == true && prices.pharmacyId == d.pharmacyId
+        && get(trialExportPath(d.requestId)).data.balanceId == d.balanceId
+        && get(trialExportPath(d.requestId)).data.pharmacyId == d.pharmacyId
+        && exists(/databases/$(database)/documents/returns_pilot_seed_receipts/$(d.generation))
+        && validLaunchActors(d.actors,g.uid) && pharmacy.repUid == g.uid;
+    }
+    function trialExportPath(id) {
+      return /databases/$(database)/documents/returns_workflow_exports/$(id);
+    }
+    match /returns_workflow_exports/{id} {
+      allow create: if admin() && !exists(launchPath()) && id.matches('trial_[a-f0-9]{32}')
+        && request.resource.data.keys().hasOnly(['pharmacyId','pharmacyCode','pharmacyName','balanceId','productName','productKey','batch','createdAt'])
+        && request.resource.data.pharmacyId in get(activePilotPath()).data.pharmacyIds
+        && request.resource.data.pharmacyCode is string && request.resource.data.pharmacyCode.size() > 0 && request.resource.data.pharmacyCode.size() <= 200
+        && request.resource.data.pharmacyName is string && request.resource.data.pharmacyName.size() > 0 && request.resource.data.pharmacyName.size() <= 200
+        && request.resource.data.balanceId is string && request.resource.data.balanceId.matches('[a-f0-9]{64}')
+        && request.resource.data.productName is string && request.resource.data.productName.size() > 0 && request.resource.data.productName.size() <= 200
+        && request.resource.data.productKey is string && request.resource.data.productKey.size() > 0 && request.resource.data.productKey.size() <= 200
+        && request.resource.data.batch is string && request.resource.data.batch.size() > 0 && request.resource.data.batch.size() <= 200
+        && request.resource.data.createdAt == request.time;
+      allow get: if admin() || (verifiedGoogle() && id == launch().requestId
+        && resource.data.pharmacyId == launch().pharmacyId && resource.data.balanceId == launch().balanceId
+        && sparkActor().role in ['returns_manager','supervisor','market_manager','finance']
+        && sparkMaySeeClaim(sparkActor(),get(sparkClaimPath(id)).data));
+    }
+    match /returns_workflow_control/{id} {
+      allow get: if id == 'single_trial' && (admin() || (verifiedGoogle() && sparkSigned(sparkActor())));
+      allow create: if id == 'single_trial' && admin() && validLaunch(request.resource.data);
+      allow update: if id == 'single_trial' && admin() && (admitApprovers(resource.data,request.resource.data)
+        || resumeExistingApproval(resource.data,request.resource.data)
+        || (resource.data.enabled == true && request.resource.data.enabled == false && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled','updatedAt'])));
+    }
+    // Spark candidate: bounded multi-line authorization with no privileged request writer.
+    function sparkActor() {
+      let p = get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+      let binding = launch().actors.get(p.role, '');
+      return {'active': p.active == true,
+        'role': p.role, 'boundUid': binding,
+        'scopeKey': p.role == 'representative' ? get(sparkPharmacyPath(launch().pharmacyId)).data.repKey
+          : (p.role == 'supervisor' ? get(sparkPharmacyPath(launch().pharmacyId)).data.supervisorKey : '')};
+    }
+    function sparkSigned(a) {
+      return launchOpen() && a.active == true && a.boundUid == request.auth.uid;
+    }
+    function sparkStockPath(k) {
+      return /databases/$(database)/documents/spark_batch_balances/$(k);
+    }
+    function sparkLedgerPath(k) {
+      return /databases/$(database)/documents/spark_batch_ledger/$(k);
+    }
+    function sparkClaimPath(k) {
+      return /databases/$(database)/documents/spark_return_requests/$(k);
+    }
+    function sparkPharmacyPath(k) {
+      return /databases/$(database)/documents/spark_pharmacy_assignments/$(k);
+    }
+    function sparkString(v) {
+      return v is string && v.matches('[A-Za-z0-9_-]{1,120}');
+    }
+    function sparkQuantity(v) {
+      return v is int && v > 0 && v <= 1000000000;
+    }
+    function sparkLineBound(line, id, slot) {
+      let ledger = getAfter(sparkLedgerPath(line.balanceId)).data;
+      return line is map && line.keys().hasOnly(['balanceId','quantity'])
+        && sparkString(line.balanceId) && sparkQuantity(line.quantity)
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity;
+    }
+    function sparkPilotActive(d) {
+      return launchOpen() && d.pilotGeneration is string && d.pilotGeneration == launch().generation;
+    }
+    function sparkCreateClaim(id, d, a) {
+      let pharmacy = get(sparkPharmacyPath(d.pharmacyId)).data;
+      return sparkSigned(a) && a.role == 'representative'
+        && id == launch().requestId && d.pharmacyId == launch().pharmacyId
+        && d.keys().hasOnly(['pharmacyId','repUid','repKey','supervisorKey','lines','status','revision','createdAt','updatedAt','reason','returnType','note'])
+        && d.returnType in ['good','expired'] && d.note is string && d.note.size() <= 500
+        && d.repUid == request.auth.uid && d.repKey == a.scopeKey
+        && pharmacy.enabled == true && sparkPilotActive(pharmacy) && pharmacy.repUid == request.auth.uid && pharmacy.repKey == a.scopeKey && pharmacy.supervisorKey == d.supervisorKey
+        && d.lines is list && d.lines.size() == 1 && d.lines[0].balanceId == launch().balanceId
+        && sparkLineBound(d.lines[0], id, 0)
+        && (d.lines.size() < 2 || sparkLineBound(d.lines[1], id, 1))
+        && (d.lines.size() < 3 || sparkLineBound(d.lines[2], id, 2))
+        && (d.lines.size() < 4 || sparkLineBound(d.lines[3], id, 3))
+        && d.status == 'pending_returns_manager' && d.revision == 0 && d.reason == ''
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    function sparkMaySeeClaim(a,d) {
+      return sparkSigned(a) && (
+         (a.role == 'representative' && d.repUid == request.auth.uid && d.repKey == a.scopeKey && d.status != 'approved_for_export')
+         || (a.role == 'supervisor' && d.supervisorKey == a.scopeKey && d.status in ['pending_supervisor','pending_market_manager','pending_finance'])
+         || (a.role == 'returns_manager' && d.status in ['pending_returns_manager','returned_to_returns_manager','approved_for_export'])
+         || (a.role == 'market_manager' && d.status == 'pending_market_manager')
+         || (a.role == 'finance' && d.status in ['pending_finance','approved_for_export']));
+    }
+    function sparkTransition(a, old, next) {
+      return sparkMaySeeClaim(a,old)
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason'])
+        && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.reason is string && next.reason.size() <= 500
+        && (
+          (a.role == 'returns_manager' && old.status in ['pending_returns_manager','returned_to_returns_manager']
+              && (next.status == 'pending_supervisor' || (next.status == 'returned_to_rep' && next.reason.size() > 0)))
+          || (a.role == 'supervisor' && old.status == 'pending_supervisor'
+              && (next.status == 'pending_market_manager' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'market_manager' && old.status == 'pending_market_manager'
+              && (next.status == 'pending_finance' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'finance' && old.status == 'pending_finance'
+              && next.status == 'returned_to_returns_manager' && next.reason.size() > 0));
+    }
+    function sparkViewStock(a,stock) {
+      return sparkSigned(a) && a.role == 'representative' && stock.repUid == request.auth.uid && stock.repKey == a.scopeKey && stock.approved == true;
+    }
+    function sparkLedgerWrite(k, d, before, a) {
+      let stock = get(sparkStockPath(k)).data;
+      let claim = getAfter(sparkClaimPath(d.lastRequest)).data;
+      return sparkViewStock(a,stock) && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','updatedAt'])
+        && sparkString(d.lastRequest) && !exists(sparkClaimPath(d.lastRequest))
+        && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < claim.lines.size()
+        && claim.status == 'pending_returns_manager' && claim.revision == 0 && claim.repUid == request.auth.uid
+        && claim.repKey == a.scopeKey && claim.pharmacyId == stock.pharmacyId
+        && claim.lines[d.lastSlot].balanceId == k && claim.lines[d.lastSlot].quantity == d.lastQuantity
+        && sparkQuantity(d.lastQuantity) && d.reserved == before + d.lastQuantity
+        && d.reserved is int && d.reserved <= stock.totalPurchased
+        && d.updatedAt == request.time;
+    }
+    function sparkCorrectionBase(a, old, next) {
+      return a.role == 'representative' && sparkMaySeeClaim(a,old)
+        && old.status == 'returned_to_rep' && next.status == 'pending_returns_manager'
+        && next.revision == old.revision+1 && next.updatedAt == request.time && next.reason == ''
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason','lines'])
+        && next.lines is list && old.lines.size() >= 1 && old.lines.size() <= 4 && next.lines.size() == old.lines.size();
+    }
+    function sparkCorrectionLine(id, old, next, slot, revision) {
+      return next is map && next.keys().hasOnly(['balanceId','quantity'])
+        && next.balanceId == old.balanceId && sparkQuantity(next.quantity)
+        && (next.quantity == old.quantity || sparkCorrectionProof(id,next,slot,revision));
+    }
+    function sparkCorrectionProof(id,line,slot,revision) {
+      let ledger = getAfter(sparkLedgerPath(line.balanceId)).data;
+      return ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity
+        && ledger.lastRevision == revision && ledger.updatedAt == request.time;
+    }
+    function sparkCorrectionClaim(id,a,old,next) {
+      let pharmacy = get(sparkPharmacyPath(old.pharmacyId)).data;
+      return sparkCorrectionBase(a,old,next)
+        && pharmacy.enabled == true && sparkPilotActive(pharmacy) && pharmacy.repUid == request.auth.uid && pharmacy.repKey == old.repKey && pharmacy.supervisorKey == old.supervisorKey
+        && sparkCorrectionLine(id,old.lines[0],next.lines[0],0,next.revision)
+        && (old.lines.size() < 2 || sparkCorrectionLine(id,old.lines[1],next.lines[1],1,next.revision))
+        && (old.lines.size() < 3 || sparkCorrectionLine(id,old.lines[2],next.lines[2],2,next.revision))
+        && (old.lines.size() < 4 || sparkCorrectionLine(id,old.lines[3],next.lines[3],3,next.revision));
+    }
+    function sparkCorrectionLedger(k,d,before,a) {
+      let stock = get(sparkStockPath(k)).data;
+      let old = get(sparkClaimPath(d.lastRequest)).data;
+      let next = getAfter(sparkClaimPath(d.lastRequest)).data;
+      return sparkViewStock(a,stock) && sparkString(d.lastRequest)
+        && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','lastRevision','updatedAt'])
+        && sparkCorrectionBase(a,old,next) && old.pharmacyId == stock.pharmacyId
+        && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size()
+        && old.lines[d.lastSlot].balanceId == k && next.lines[d.lastSlot].balanceId == k
+        && d.lastRevision == next.revision && d.updatedAt == request.time
+        && d.lastQuantity == next.lines[d.lastSlot].quantity && sparkQuantity(d.lastQuantity)
+        && d.lastQuantity != old.lines[d.lastSlot].quantity
+        && before >= old.lines[d.lastSlot].quantity
+        && d.reserved is int && d.reserved == before - old.lines[d.lastSlot].quantity + d.lastQuantity
+        && d.reserved <= stock.totalPurchased;
+    }
+    function pilotSeedAdmin(gen) {
+      return admin() && !exists(launchPath()) && gen is string && gen.matches('[a-f0-9]{64}')
+        && get(activePilotPath()).data.generation == gen && get(pilotPath(gen)).data.sealed == true
+        && !exists(/databases/$(database)/documents/returns_pilot_seed_receipts/$(gen));
+    }
+    match /returns_pilot_seed_receipts/{gen} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(gen)
+        && request.resource.data.keys().hasOnly(['generation','total','verifiedAt'])
+        && request.resource.data.generation == gen && request.resource.data.total is int
+        && request.resource.data.total > 0 && request.resource.data.total <= 180
+        && request.resource.data.verifiedAt == request.time;
+    }
+    match /spark_pharmacy_assignments/{pharmacyId} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(request.resource.data.pilotGeneration)
+        && request.resource.data.keys().hasOnly(['repKey','repUid','supervisorKey','pilotGeneration','enabled'])
+        && request.resource.data.enabled == true
+        && request.resource.data.repUid == get(pilotPath(request.resource.data.pilotGeneration)).data.uid
+        && request.resource.data.repKey == get(pilotPath(request.resource.data.pilotGeneration)).data.repKey
+        && pharmacyId in get(pilotPath(request.resource.data.pilotGeneration)).data.pharmacyIds
+        && request.resource.data.supervisorKey is string && request.resource.data.supervisorKey.size() > 0;
+      allow get: if verifiedGoogle() && sparkSigned(sparkActor())
+        && sparkActor().role == 'representative' && sparkActor().scopeKey == resource.data.repKey && resource.data.repUid == request.auth.uid && sparkPilotActive(resource.data);
+    }
+    match /spark_batch_balances/{balanceId} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(request.resource.data.pilotGeneration)
+        && balanceId.matches('[a-f0-9]{64}')
+        && request.resource.data.keys().hasOnly(['pharmacyId','repKey','repUid','totalPurchased','approved','pilotGeneration'])
+        && request.resource.data.approved == true && sparkQuantity(request.resource.data.totalPurchased)
+        && request.resource.data.repKey == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repKey
+        && request.resource.data.repUid == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.repUid
+        && request.resource.data.pilotGeneration == get(sparkPharmacyPath(request.resource.data.pharmacyId)).data.pilotGeneration;
+      allow get: if verifiedGoogle() && balanceId == launch().balanceId && sparkViewStock(sparkActor(),resource.data) && sparkPilotActive(resource.data);
+    }
+    match /spark_batch_ledger/{balanceId} {
+      allow get: if verifiedGoogle() && balanceId == launch().balanceId && sparkViewStock(sparkActor(),get(sparkStockPath(balanceId)).data) && sparkPilotActive(get(sparkStockPath(balanceId)).data);
+      allow create: if verifiedGoogle() && sparkLedgerWrite(balanceId,request.resource.data,0,sparkActor());
+      allow update: if verifiedGoogle() && (('lastRevision' in request.resource.data)
+        ? sparkCorrectionLedger(balanceId,request.resource.data,resource.data.reserved,sparkActor())
+        : sparkLedgerWrite(balanceId,request.resource.data,resource.data.reserved,sparkActor()));
+    }
+    // Single-line finance proof. Prefix totals are precomputed from trusted latest-first price tiers.
+    function sparkFinanceActor(a) {
+      return sparkSigned(a) && a.role == 'finance';
+    }
+    function sparkFinanceLedgerPath(k) {
+      return /databases/$(database)/documents/spark_finance_ledger/$(k);
+    }
+    function sparkFinanceSource(k) {
+      return get(/databases/$(database)/documents/spark_finance_prices/$(k)).data;
+    }
+    function sparkPrefix(k, position, tier) {
+      let t = get(/databases/$(database)/documents/spark_finance_prices/$(k)/tiers/$(tier)).data;
+      return (sparkString(tier) && t.start is int && t.end is int && t.prefixMicros is int
+        && t.unitMicros is int && t.unitMicros >= 0 && position >= t.start && position <= t.end)
+        ? t.prefixMicros + (position - t.start) * t.unitMicros : -1;
+    }
+    function sparkFinanceCharge(k, before, d) {
+      let start = before == 0 ? 0 : sparkPrefix(k, before, d.startTier);
+      let finish = d.paid == 0 ? 0 : sparkPrefix(k, d.paid, d.endTier);
+      return start >= 0 && finish >= start && d.lastAmountMicros == finish - start;
+    }
+    function sparkFinanceLedgerWrite(k, d, paidBefore, bonusBefore, a) {
+      let old = get(sparkClaimPath(d.lastRequest)).data;
+      let next = getAfter(sparkClaimPath(d.lastRequest)).data;
+      let source = sparkFinanceSource(k);
+      return sparkFinanceActor(a) && sparkString(d.lastRequest)
+        && d.keys().hasOnly(['paid','bonus','lastRequest','lastSlot','lastPaid','lastBonus','lastAmountMicros','startTier','endTier','updatedAt'])
+        && old.status == 'pending_finance' && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size() && old.lines[d.lastSlot].balanceId == k
+        && next.status == 'approved_for_export' && next.revision == old.revision+1
+        && source.published == true && source.pharmacyId == old.pharmacyId
+        && source.scale == 1000000 && d.lastPaid is int && d.lastPaid >= 0 && d.lastBonus is int && d.lastBonus >= 0
+        && d.lastPaid + d.lastBonus == old.lines[d.lastSlot].quantity
+        && d.paid == paidBefore + d.lastPaid && d.paid <= source.paidCapacity
+        && d.bonus == bonusBefore + d.lastBonus && d.bonus <= source.bonusCapacity
+        && d.lastAmountMicros is int && d.lastAmountMicros >= 0 && d.updatedAt == request.time
+        && sparkFinanceCharge(k, paidBefore, d);
+    }
+    function sparkFinanceProof(id, oldLine, proof, slot) {
+      let ledger = getAfter(sparkFinanceLedgerPath(oldLine.balanceId)).data;
+      return (proof.keys().hasOnly(['balanceId','paid','bonus','amountMicros']) && proof.balanceId == oldLine.balanceId
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.updatedAt == request.time
+        && ledger.lastPaid == proof.paid && ledger.lastBonus == proof.bonus && ledger.lastAmountMicros == proof.amountMicros)
+        ? ledger.lastAmountMicros : -1;
+    }
+    function sparkFinanceProofSum(id, lines, proofs) {
+      let first = sparkFinanceProof(id, lines[0], proofs[0], 0);
+      let second = lines.size() > 1 ? sparkFinanceProof(id, lines[1], proofs[1], 1) : 0;
+      let third = lines.size() > 2 ? sparkFinanceProof(id, lines[2], proofs[2], 2) : 0;
+      let fourth = lines.size() > 3 ? sparkFinanceProof(id, lines[3], proofs[3], 3) : 0;
+      return first >= 0 && second >= 0 && third >= 0 && fourth >= 0 ? first + second + third + fourth : -1;
+    }
+    function sparkFinanceClaim(id, a, old, next) {
+      return sparkFinanceActor(a) && old.status == 'pending_finance' && old.lines.size() >= 1 && old.lines.size() <= 4
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','finance'])
+        && next.status == 'approved_for_export' && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.finance.keys().hasOnly(['lines','amountMicros','scale']) && next.finance.scale == 1000000
+        && next.finance.lines.size() == old.lines.size()
+        && next.finance.amountMicros is int && next.finance.amountMicros >= 0
+        && next.finance.amountMicros == sparkFinanceProofSum(id,old.lines,next.finance.lines);
+    }
+    match /spark_finance_prices/{k} {
+      allow get: if admin();
+      allow create: if pilotSeedAdmin(get(sparkStockPath(k)).data.pilotGeneration)
+        && request.resource.data.keys().hasOnly(['paidCapacity','bonusCapacity','scale','published','pharmacyId'])
+        && request.resource.data.pharmacyId == get(sparkStockPath(k)).data.pharmacyId
+        && request.resource.data.published == true && request.resource.data.scale == 1000000
+        && request.resource.data.paidCapacity is int && request.resource.data.paidCapacity >= 0
+        && request.resource.data.bonusCapacity is int && request.resource.data.bonusCapacity >= 0
+        && request.resource.data.paidCapacity + request.resource.data.bonusCapacity == get(sparkStockPath(k)).data.totalPurchased;
+      allow get: if verifiedGoogle() && k == launch().balanceId && sparkFinanceActor(sparkActor());
+      match /tiers/{t} {
+        allow get: if admin();
+        allow create: if pilotSeedAdmin(get(sparkStockPath(k)).data.pilotGeneration)
+          && t.matches('t[0-9]{1,3}')
+          && request.resource.data.keys().hasOnly(['start','end','prefixMicros','unitMicros'])
+          && request.resource.data.start is int && request.resource.data.start >= 0
+          && request.resource.data.end is int && request.resource.data.end > request.resource.data.start
+          && request.resource.data.end <= get(sparkStockPath(k)).data.totalPurchased
+          && request.resource.data.prefixMicros is int && request.resource.data.prefixMicros >= 0
+          && request.resource.data.unitMicros is int && request.resource.data.unitMicros >= 0;
+        allow get: if verifiedGoogle() && k == launch().balanceId && sparkFinanceActor(sparkActor());
+        allow list: if verifiedGoogle() && k == launch().balanceId && sparkFinanceActor(sparkActor())
+          && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 100;
+      }
+    }
+    match /spark_finance_ledger/{k} {
+      allow get: if verifiedGoogle() && k == launch().balanceId && sparkFinanceActor(sparkActor());
+      allow create: if verifiedGoogle() && sparkFinanceLedgerWrite(k,request.resource.data,0,0,sparkActor());
+      allow update: if verifiedGoogle() && sparkFinanceLedgerWrite(k,request.resource.data,resource.data.paid,resource.data.bonus,sparkActor());
+    }
+    match /spark_return_requests/{requestId} {
+      allow get: if admin() && exists(launchPath()) && requestId == launch().requestId;
+      allow get: if verifiedGoogle() && requestId == launch().requestId && sparkMaySeeClaim(sparkActor(),resource.data);
+      allow list: if false;
+      allow create: if verifiedGoogle() && sparkCreateClaim(requestId,request.resource.data,sparkActor());
+      allow update: if verifiedGoogle() && requestId == launch().requestId && (sparkTransition(sparkActor(),resource.data,request.resource.data)
+        || (request.resource.data.status == 'pending_returns_manager'
+          ? sparkCorrectionClaim(requestId,sparkActor(),resource.data,request.resource.data)
+          : sparkFinanceClaim(requestId,sparkActor(),resource.data,request.resource.data)));
+    }
+    function pilotPath(genId) {
+      return /databases/$(database)/documents/returns_pilot_generations/$(genId);
+    }
+    function activePilotPath() {
+      return /databases/$(database)/documents/returns_pilot_control/active;
+    }
+    function thisPilot(genId) {
+      let g = get(pilotPath(genId)).data;
+      let actor = get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+      return g.sealed == true && g.email == myEmail() && g.uid == request.auth.uid
+        && actor.active == true && actor.role == 'representative';
+    }
+    function approvedPilot(genId) {
+      return verifiedGoogle() && thisPilot(genId);
+    }
+    match /returns_pilot_control/{id} {
+      allow get: if id == 'active' && (admin() || approvedPilot(resource.data.generation));
+      allow create, update: if id == 'active' && admin()
+        && request.resource.data.keys().hasOnly(['generation','pharmacyIds','updatedAt'])
+        && request.resource.data.generation is string && request.resource.data.generation.matches('[a-f0-9]{64}')
+        && get(pilotPath(request.resource.data.generation)).data.sealed == true
+        && request.resource.data.pharmacyIds == get(pilotPath(request.resource.data.generation)).data.pharmacyIds
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if id == 'active' && admin();
+    }
+    match /returns_pilot_generations/{genId} {
+      allow get: if admin();
+      allow create: if admin() && genId.matches('[a-f0-9]{64}')
+        && request.resource.data.keys().hasOnly(['email','uid','repKey','importIds','pharmacyIds','sealed','createdAt'])
+        && request.resource.data.email is string && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.uid is string && request.resource.data.uid.size() > 0 && request.resource.data.uid.size() <= 128
+        && request.resource.data.repKey is string && request.resource.data.repKey.size() > 0
+        && request.resource.data.importIds is list && request.resource.data.importIds.size() > 0 && request.resource.data.importIds.size() <= 8
+        && request.resource.data.pharmacyIds is list && request.resource.data.pharmacyIds.size() == 1
+        && request.resource.data.pharmacyIds[0] is string && request.resource.data.pharmacyIds[0].matches('[a-f0-9]{64}')
+        && request.resource.data.sealed == false && request.resource.data.createdAt == request.time;
+      allow update: if admin() && resource.data.sealed == false && request.resource.data.sealed == true
+        && request.resource.data.sealedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sealed','sealedAt']);
+      match /pharmacies/{id} {
+        allow get: if admin() || (verifiedGoogle()
+          && get(activePilotPath()).data.generation == genId && thisPilot(genId)
+          && id in get(pilotPath(genId)).data.pharmacyIds);
+        allow create: if admin() && get(pilotPath(genId)).data.sealed == false
+          && id in get(pilotPath(genId)).data.pharmacyIds
+          && id.matches('[a-f0-9]{64}')
+          && request.resource.data.keys().hasOnly(['pharmacyCode','pharmacyName','rowsJson'])
+          && request.resource.data.pharmacyCode is string && request.resource.data.pharmacyCode.size() > 0
+          && request.resource.data.pharmacyName is string && request.resource.data.pharmacyName.size() > 0
+          && request.resource.data.rowsJson is string && request.resource.data.rowsJson.size() <= 180000;
+      }
+    }
+    // Return requests and the reservation ledger stay closed.
+    // Shared spreadsheet mapping; editable and visible to administrators only.
+    match /returns_settings/{id} {
+      function validMapping(next) {
+        return next.keys().hasOnly(['schemaVersion','pairsJson','count','revision','updatedBy','updatedAt'])
+          && next.schemaVersion == 1
+          && next.pairsJson is string && next.pairsJson.size() >= 5 && next.pairsJson.size() <= 160000
+          && next.count is int && next.count > 0 && next.count <= 3000
+          && next.revision is int && next.revision > 0
+          && next.updatedBy == myEmail() && next.updatedAt == request.time;
+      }
+      allow get: if id == 'sales_mapping' && admin();
+      allow create: if id == 'sales_mapping' && admin() && validMapping(request.resource.data)
+        && request.resource.data.revision == 1;
+      allow update: if id == 'sales_mapping' && admin() && validMapping(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    // Parallel team namespace: nothing here changes a previous pilot or its ledger.
+    function teamGateOpen() {
+      let gate = get(/databases/$(database)/documents/returns_team_control/current).data;
+      return gate.enabled == true && gate.schemaVersion == 1;
+    }
+    function teamOwnProfile() {
+      return get(/databases/$(database)/documents/returns_access/$(myEmail())).data;
+    }
+    function teamActor() {
+      let p = teamOwnProfile();
+      let proof = get(/databases/$(database)/documents/returns_approval_identities/$(myEmail())).data;
+      let scoped = teamScopeRole(p.role);
+      let scope = scoped ? myTeamScope() : {'enabled':true,'role':p.role,'scopeKey':''};
+      return {'role':p.role,'active':p.active == true && proof.role == p.role && scope.enabled == true && scope.role == p.role,
+        'boundUid':proof.uid,'scopeKey':scope.scopeKey};
+    }
+    function teamSigned(a) {
+      return a.active == true && a.boundUid == request.auth.uid;
+    }
+    match /returns_team_control/{id} {
+      // No client writes. A trusted owner provisions the catalog before activation.
+      allow get: if id == 'current' && verifiedGoogle() && teamOwnProfile().active == true;
+    }
+    function teamStockPath(k) {
+      return /databases/$(database)/documents/team_batch_balances/$(k);
+    }
+    function teamLedgerPath(k) {
+      return /databases/$(database)/documents/team_batch_ledger/$(k);
+    }
+    function teamClaimPath(k) {
+      return /databases/$(database)/documents/team_return_requests/$(k);
+    }
+    function teamPharmacyPath(k) {
+      return /databases/$(database)/documents/team_pharmacy_assignments/$(k);
+    }
+    function teamString(v) {
+      return v is string && v.matches('[A-Za-z0-9_-]{1,120}');
+    }
+    function teamQuantity(v) {
+      return v is int && v > 0 && v <= 1000000000;
+    }
+    function teamLineBound(line, id, slot) {
+      let ledger = getAfter(teamLedgerPath(line.balanceId)).data;
+      return line is map && line.keys().hasOnly(['balanceId','quantity','productName','batch'])
+        && teamString(line.balanceId) && teamQuantity(line.quantity)
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity;
+    }
+    function teamCreateClaim(id, d, a) {
+      let pharmacy = get(teamPharmacyPath(d.pharmacyId)).data;
+      return teamSigned(a) && a.role == 'representative'
+        && teamString(id) && teamString(d.pharmacyId)
+        && d.keys().hasOnly(['pharmacyId','pharmacyName','pharmacyCode','returnType','note','repUid','repKey','supervisorKey','lines','status','revision','createdAt','updatedAt','reason'])
+        && d.repUid == request.auth.uid && d.repKey == a.scopeKey
+        && d.pharmacyCode == pharmacy.pharmacyCode && d.pharmacyName == pharmacy.pharmacyName
+        && d.returnType in ['good','expired'] && d.note is string && d.note.size() <= 500
+        && pharmacy.enabled == true && pharmacy.repKey == a.scopeKey && pharmacy.supervisorKey == d.supervisorKey
+        && d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 4
+        && teamLineBound(d.lines[0], id, 0)
+        && (d.lines.size() < 2 || teamLineBound(d.lines[1], id, 1))
+        && (d.lines.size() < 3 || teamLineBound(d.lines[2], id, 2))
+        && (d.lines.size() < 4 || teamLineBound(d.lines[3], id, 3))
+        && d.status == 'pending_returns_manager' && d.revision == 0 && d.reason == ''
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    function teamMaySeeClaim(a,d) {
+      return teamSigned(a) && (
+         (a.role == 'representative' && d.repUid == request.auth.uid && d.repKey == a.scopeKey && d.status != 'approved_for_export')
+         || (a.role == 'supervisor' && d.supervisorKey == a.scopeKey && d.status in ['pending_supervisor','pending_market_manager','pending_finance'])
+         || (a.role == 'returns_manager' && d.status in ['pending_returns_manager','returned_to_returns_manager','approved_for_export','rejected'])
+         || (a.role == 'market_manager' && d.status == 'pending_market_manager')
+         || (a.role == 'finance' && d.status in ['pending_finance','approved_for_export']));
+    }
+    function teamTransition(a, old, next) {
+      return teamMaySeeClaim(a,old)
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason'])
+        && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.reason is string && next.reason.size() <= 500
+        && (
+          (a.role == 'returns_manager' && old.status in ['pending_returns_manager','returned_to_returns_manager']
+              && (next.status == 'pending_supervisor' || (next.status == 'returned_to_rep' && next.reason.size() > 0)))
+          || (a.role == 'supervisor' && old.status == 'pending_supervisor'
+              && (next.status == 'pending_market_manager' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'market_manager' && old.status == 'pending_market_manager'
+              && (next.status == 'pending_finance' || (next.status == 'returned_to_returns_manager' && next.reason.size() > 0)))
+          || (a.role == 'finance' && old.status == 'pending_finance'
+              && next.status == 'returned_to_returns_manager' && next.reason.size() > 0));
+    }
+    function teamViewStock(a,stock) {
+      return teamSigned(a) && a.role == 'representative' && stock.repKey == a.scopeKey && stock.approved == true;
+    }
+    function teamLedgerWrite(k, d, before, a) {
+      let stock = get(teamStockPath(k)).data;
+      let claim = getAfter(teamClaimPath(d.lastRequest)).data;
+      return teamViewStock(a,stock) && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','updatedAt'])
+        && teamString(d.lastRequest) && !exists(teamClaimPath(d.lastRequest))
+        && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < claim.lines.size()
+        && claim.status == 'pending_returns_manager' && claim.revision == 0 && claim.repUid == request.auth.uid
+        && claim.repKey == a.scopeKey && claim.pharmacyId == stock.pharmacyId
+        && claim.lines[d.lastSlot].balanceId == k && claim.lines[d.lastSlot].quantity == d.lastQuantity
+        && claim.lines[d.lastSlot].productName == stock.productName && claim.lines[d.lastSlot].batch == stock.batch
+        && teamQuantity(d.lastQuantity) && d.reserved == before + d.lastQuantity
+        && d.reserved is int && d.reserved <= stock.totalPurchased
+        && d.updatedAt == request.time;
+    }
+    function teamCorrectionBase(a, old, next) {
+      return a.role == 'representative' && teamMaySeeClaim(a,old)
+        && old.status == 'returned_to_rep' && next.status == 'pending_returns_manager'
+        && next.revision == old.revision+1 && next.updatedAt == request.time && next.reason == ''
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason','lines'])
+        && next.lines is list && old.lines.size() >= 1 && old.lines.size() <= 4 && next.lines.size() == old.lines.size();
+    }
+    function teamCorrectionLine(id, old, next, slot, revision) {
+      return next is map && next.keys().hasOnly(['balanceId','quantity','productName','batch'])
+        && next.balanceId == old.balanceId && teamQuantity(next.quantity)
+        && next.productName == old.productName && next.batch == old.batch
+        && (next.quantity == old.quantity || teamCorrectionProof(id,next,slot,revision));
+    }
+    function teamCorrectionProof(id,line,slot,revision) {
+      let ledger = getAfter(teamLedgerPath(line.balanceId)).data;
+      return ledger.lastRequest == id && ledger.lastSlot == slot && ledger.lastQuantity == line.quantity
+        && ledger.lastRevision == revision && ledger.updatedAt == request.time;
+    }
+    function teamCorrectionClaim(id,a,old,next) {
+      let pharmacy = get(teamPharmacyPath(old.pharmacyId)).data;
+      return teamCorrectionBase(a,old,next)
+        && pharmacy.enabled == true && pharmacy.repKey == old.repKey && pharmacy.supervisorKey == old.supervisorKey
+        && teamCorrectionLine(id,old.lines[0],next.lines[0],0,next.revision)
+        && (old.lines.size() < 2 || teamCorrectionLine(id,old.lines[1],next.lines[1],1,next.revision))
+        && (old.lines.size() < 3 || teamCorrectionLine(id,old.lines[2],next.lines[2],2,next.revision))
+        && (old.lines.size() < 4 || teamCorrectionLine(id,old.lines[3],next.lines[3],3,next.revision));
+    }
+    function teamCorrectionLedger(k,d,before,a) {
+      let stock = get(teamStockPath(k)).data;
+      let old = get(teamClaimPath(d.lastRequest)).data;
+      let next = getAfter(teamClaimPath(d.lastRequest)).data;
+      return teamViewStock(a,stock) && teamString(d.lastRequest)
+        && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','lastRevision','updatedAt'])
+        && teamCorrectionBase(a,old,next) && old.pharmacyId == stock.pharmacyId
+        && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size()
+        && old.lines[d.lastSlot].balanceId == k && next.lines[d.lastSlot].balanceId == k
+        && d.lastRevision == next.revision && d.updatedAt == request.time
+        && d.lastQuantity == next.lines[d.lastSlot].quantity && teamQuantity(d.lastQuantity)
+        && d.lastQuantity != old.lines[d.lastSlot].quantity
+        && before >= old.lines[d.lastSlot].quantity
+        && d.reserved is int && d.reserved == before - old.lines[d.lastSlot].quantity + d.lastQuantity
+        && d.reserved <= stock.totalPurchased;
+    }
+    function teamRejectBase(a, old, next) {
+      return a.role == 'returns_manager' && teamMaySeeClaim(a,old)
+        && old.status in ['pending_returns_manager','returned_to_returns_manager']
+        && next.status == 'rejected' && next.revision == old.revision + 1
+        && next.updatedAt == request.time && next.reason is string
+        && next.reason.size() > 0 && next.reason.size() <= 500
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','reason']);
+    }
+    function teamReleaseProof(id,line,slot,revision) {
+      let ledger = getAfter(teamLedgerPath(line.balanceId)).data;
+      return ledger.lastRequest == id && ledger.lastSlot == slot
+        && ledger.lastQuantity == line.quantity && ledger.lastRevision == revision
+        && ledger.updatedAt == request.time && ledger.released == true;
+    }
+    function teamRejectClaim(id,a,old,next) {
+      return teamRejectBase(a,old,next)
+        && teamReleaseProof(id,old.lines[0],0,next.revision)
+        && (old.lines.size() < 2 || teamReleaseProof(id,old.lines[1],1,next.revision))
+        && (old.lines.size() < 3 || teamReleaseProof(id,old.lines[2],2,next.revision))
+        && (old.lines.size() < 4 || teamReleaseProof(id,old.lines[3],3,next.revision));
+    }
+    function teamReleaseLedger(k,d,before,a) {
+      let old = get(teamClaimPath(d.lastRequest)).data;
+      let next = getAfter(teamClaimPath(d.lastRequest)).data;
+      return a.role == 'returns_manager' && teamSigned(a)
+        && old.status in ['pending_returns_manager','returned_to_returns_manager']
+        && next.status == 'rejected' && next.revision == old.revision + 1
+        && d.keys().hasOnly(['reserved','lastRequest','lastSlot','lastQuantity','lastRevision','updatedAt','released'])
+        && d.released == true && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size()
+        && old.lines[d.lastSlot].balanceId == k && d.lastQuantity == old.lines[d.lastSlot].quantity
+        && d.lastRevision == next.revision && d.updatedAt == request.time
+        && d.reserved is int && d.reserved == before - d.lastQuantity && d.reserved >= 0;
+    }
+    function teamPharmacyForRep(a,d) {
+      return teamSigned(a) && a.role == 'representative' && a.scopeKey == d.repKey && d.enabled == true;
+    }
+    function teamBoundedPage() {
+      return request.query.limit != null && request.query.limit > 0 && request.query.limit <= 75;
+    }
+    match /team_pharmacy_assignments/{pharmacyId} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamPharmacyForRep(teamActor(),resource.data);
+      allow list: if verifiedGoogle() && teamGateOpen() && teamBoundedPage() && teamPharmacyForRep(teamActor(),resource.data);
+    }
+    match /team_batch_balances/{balanceId} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamViewStock(teamActor(),resource.data);
+      allow list: if verifiedGoogle() && teamGateOpen() && teamBoundedPage() && teamViewStock(teamActor(),resource.data);
+    }
+    match /team_batch_ledger/{balanceId} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamViewStock(teamActor(),get(teamStockPath(balanceId)).data);
+      allow create: if verifiedGoogle() && teamGateOpen() && teamLedgerWrite(balanceId,request.resource.data,0,teamActor());
+      allow update: if verifiedGoogle() && teamGateOpen() && (('released' in request.resource.data)
+        ? teamReleaseLedger(balanceId,request.resource.data,resource.data.reserved,teamActor())
+        : (('lastRevision' in request.resource.data)
+        ? teamCorrectionLedger(balanceId,request.resource.data,resource.data.reserved,teamActor())
+        : teamLedgerWrite(balanceId,request.resource.data,resource.data.reserved,teamActor())));
+    }
+    // Single-line finance proof. Prefix totals are precomputed from trusted latest-first price tiers.
+    function teamFinanceActor(a) {
+      return teamSigned(a) && a.role == 'finance';
+    }
+    function teamFinanceLedgerPath(k) {
+      return /databases/$(database)/documents/team_finance_ledger/$(k);
+    }
+    function teamFinanceSource(k) {
+      return get(/databases/$(database)/documents/team_finance_prices/$(k)).data;
+    }
+    function teamPrefix(k, position, tier) {
+      let t = get(/databases/$(database)/documents/team_finance_prices/$(k)/tiers/$(tier)).data;
+      return (teamString(tier) && t.start is int && t.end is int && t.prefixMicros is int
+        && t.unitMicros is int && t.unitMicros >= 0 && position >= t.start && position <= t.end)
+        ? t.prefixMicros + (position - t.start) * t.unitMicros : -1;
+    }
+    function teamFinanceCharge(k, before, d) {
+      let start = before == 0 ? 0 : teamPrefix(k, before, d.startTier);
+      let finish = d.paid == 0 ? 0 : teamPrefix(k, d.paid, d.endTier);
+      return start >= 0 && finish >= start && d.lastAmountMicros == finish - start;
+    }
+    function teamFinanceLedgerWrite(k, d, paidBefore, bonusBefore, a) {
+      let old = get(teamClaimPath(d.lastRequest)).data;
+      let next = getAfter(teamClaimPath(d.lastRequest)).data;
+      let source = teamFinanceSource(k);
+      return teamFinanceActor(a) && teamString(d.lastRequest)
+        && d.keys().hasOnly(['paid','bonus','lastRequest','lastSlot','lastPaid','lastBonus','lastAmountMicros','startTier','endTier','updatedAt'])
+        && old.status == 'pending_finance' && d.lastSlot is int && d.lastSlot >= 0 && d.lastSlot < old.lines.size() && old.lines[d.lastSlot].balanceId == k
+        && next.status == 'approved_for_export' && next.revision == old.revision+1
+        && source.published == true && source.pharmacyId == old.pharmacyId
+        && source.scale == 1000000 && d.lastPaid is int && d.lastPaid >= 0 && d.lastBonus is int && d.lastBonus >= 0
+        && d.lastPaid + d.lastBonus == old.lines[d.lastSlot].quantity
+        && d.paid == paidBefore + d.lastPaid && d.paid <= source.paidCapacity
+        && d.bonus == bonusBefore + d.lastBonus && d.bonus <= source.bonusCapacity
+        && d.lastAmountMicros is int && d.lastAmountMicros >= 0 && d.updatedAt == request.time
+        && teamFinanceCharge(k, paidBefore, d);
+    }
+    function teamFinanceProof(id, oldLine, proof, slot) {
+      let ledger = getAfter(teamFinanceLedgerPath(oldLine.balanceId)).data;
+      return (proof.keys().hasOnly(['balanceId','paid','bonus','amountMicros']) && proof.balanceId == oldLine.balanceId
+        && ledger.lastRequest == id && ledger.lastSlot == slot && ledger.updatedAt == request.time
+        && ledger.lastPaid == proof.paid && ledger.lastBonus == proof.bonus && ledger.lastAmountMicros == proof.amountMicros)
+        ? ledger.lastAmountMicros : -1;
+    }
+    function teamFinanceProofSum(id, lines, proofs) {
+      let first = teamFinanceProof(id, lines[0], proofs[0], 0);
+      let second = lines.size() > 1 ? teamFinanceProof(id, lines[1], proofs[1], 1) : 0;
+      let third = lines.size() > 2 ? teamFinanceProof(id, lines[2], proofs[2], 2) : 0;
+      let fourth = lines.size() > 3 ? teamFinanceProof(id, lines[3], proofs[3], 3) : 0;
+      return first >= 0 && second >= 0 && third >= 0 && fourth >= 0 ? first + second + third + fourth : -1;
+    }
+    function teamFinanceClaim(id, a, old, next) {
+      return teamFinanceActor(a) && old.status == 'pending_finance' && old.lines.size() >= 1 && old.lines.size() <= 4
+        && next.diff(old).affectedKeys().hasOnly(['status','revision','updatedAt','finance'])
+        && next.status == 'approved_for_export' && next.revision == old.revision+1 && next.updatedAt == request.time
+        && next.finance.keys().hasOnly(['lines','amountMicros','scale']) && next.finance.scale == 1000000
+        && next.finance.lines.size() == old.lines.size()
+        && next.finance.amountMicros is int && next.finance.amountMicros >= 0
+        && next.finance.amountMicros == teamFinanceProofSum(id,old.lines,next.finance.lines);
+    }
+    match /team_finance_prices/{k} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamFinanceActor(teamActor());
+      match /tiers/{t} {
+        allow get: if verifiedGoogle() && teamGateOpen() && teamFinanceActor(teamActor());
+        allow list: if verifiedGoogle() && teamGateOpen() && teamFinanceActor(teamActor())
+          && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 100;
+      }
+    }
+    match /team_finance_ledger/{k} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamFinanceActor(teamActor());
+      allow create: if verifiedGoogle() && teamGateOpen() && teamFinanceLedgerWrite(k,request.resource.data,0,0,teamActor());
+      allow update: if verifiedGoogle() && teamGateOpen() && teamFinanceLedgerWrite(k,request.resource.data,resource.data.paid,resource.data.bonus,teamActor());
+    }
+    function teamClaimUpdate(id,a,old,next) {
+      return next.status == 'rejected' ? teamRejectClaim(id,a,old,next)
+        : next.status == 'approved_for_export' ? teamFinanceClaim(id,a,old,next)
+        : (old.status == 'returned_to_rep' && next.status == 'pending_returns_manager') ? teamCorrectionClaim(id,a,old,next)
+        : teamTransition(a,old,next);
+    }
+    match /team_return_requests/{requestId} {
+      allow get: if verifiedGoogle() && teamGateOpen() && teamMaySeeClaim(teamActor(),resource.data);
+      allow list: if verifiedGoogle() && teamGateOpen() && teamBoundedPage()
+        && teamMaySeeClaim(teamActor(),resource.data);
+      allow create: if verifiedGoogle() && teamGateOpen() && teamCreateClaim(requestId,request.resource.data,teamActor());
+      allow update: if verifiedGoogle() && teamGateOpen() && teamClaimUpdate(requestId,teamActor(),resource.data,request.resource.data);
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

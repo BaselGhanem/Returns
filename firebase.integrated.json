@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.returns-integrated.candidate.rules"},"emulators":{"firestore":{"port":8898},"ui":{"enabled":false}}}
