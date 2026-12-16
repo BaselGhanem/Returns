@@ -1,7 +1,8 @@
-import {auth,db,doc,collection,getDocs,query,limit,getDocFromServer,runTransaction,setDoc,serverTimestamp} from '../firebase.js';
+import {auth,db,doc,collection,getDocs,query,limit,getDocFromServer,runTransaction,serverTimestamp} from '../firebase.js';
 import {loginWithGoogle,requireReturnsAuth} from '../auth.js';
+import {ensureSignedRepresentative} from '../returns-own-identity.mjs?v=1';
 import {decodeSalesMapping} from '../shared-sales-mapping.mjs';
-const by=id=>document.getElementById(id), status=by('status'), pair=by('pair'), link=by('link'), confirm=by('confirm'), login=by('login');
+const by=id=>document.getElementById(id), status=by('status'), pair=by('pair'), link=by('link'), login=by('login');
 const key=x=>String(x??'').trim().toLocaleLowerCase('ar').replace(/\s+/g,' ');
 const generic=x=>/^([اأإآ]خرين|[اأإآ]خرى|other|others)$/iu.test(key(x));
 const ref=(c,k)=>doc(db,c,k);
@@ -18,7 +19,7 @@ const rolePair=(names,profiles)=>names.map((name,i)=>{
 const mappingRef=ref('returns_settings','sales_mapping'), gateRef=ref('returns_team_control','current');
 let account=null;
 async function render(){
-  pair.hidden=link.hidden=confirm.hidden=true;
+  pair.hidden=link.hidden=true;
   account=await requireReturnsAuth();
   if(!account){status.textContent='اختار حساب Google المرتبط باسمك بالنظام.';return;}
   if(account.role==='admin'){
@@ -27,10 +28,8 @@ async function render(){
     pair.hidden=link.hidden=false;
     status.textContent='اختار المندوب. النظام بيربطه فقط بمشرفه الموجود في ملف الربط المعتمد.';
   }else if(account.role==='representative'){
-    const [scope,proof]=await Promise.all([read('returns_team_scopes',account.email),read('returns_approval_identities',account.email)]);
-    if(!same(scope,{role:account.role,scopeKey:key(account.displayName)})){status.textContent='نطاق حسابك ما تربط بعد.';return;}
-    if(proof){status.textContent=proof.uid===account.uid&&proof.role===account.role?'حسابك مؤكد.':'في تأكيد مختلف، راجع مدير النظام.';return;}
-    confirm.hidden=false;status.textContent='اهلا '+account.displayName+'. اكد حسابك مرة وحدة.';
+    const result=await ensureSignedRepresentative(account);
+    status.textContent=result==='confirmed'?'تم التحقق من حسابك تلقائيا. ما في تأكيد اضافي.':result==='scope-required'?'نطاق حسابك ما تربط بعد.':'راجع مدير النظام للتحقق من الحساب.';
   }else status.textContent='هاي الصفحة للادارة وتأكيد حساب المندوب.';
 }
 function bind(button,fn){
@@ -57,16 +56,6 @@ bind(link,async()=>{
     [s0,s1].forEach((s,i)=>guard(!s.exists()||same(s.data(),accounts[i]),'في نطاق مختلف مسجل. ما استبدلنا شي.'));
     [s0,s1].forEach((s,i)=>{if(!s.exists())tx.set(scopeRefs[i],{enabled:true,role:accounts[i].role,scopeKey:accounts[i].scopeKey,updatedAt:serverTimestamp()});});
   });
-  status.textContent='تم ربط '+names[0]+' مع '+names[1]+'. المندوب بيفتح نفس الرابط بحسابه وبيأكد دخوله.';
-});
-bind(confirm,async()=>{
-  const rep=await requireReturnsAuth(['representative']);
-  guard(rep&&auth.currentUser?.uid===rep.uid,'اختار حساب المندوب الصحيح.');
-  const scope=await read('returns_team_scopes',rep.email);
-  guard(same(scope,{role:rep.role,scopeKey:key(rep.displayName)}),'النطاق مش مربوط بالحساب.');
-  const path=ref('returns_approval_identities',rep.email);
-  const current=await getDocFromServer(path);
-  if(!current.exists())await setDoc(path,{role:rep.role,uid:rep.uid,confirmedAt:serverTimestamp()});
-  await render();
+  status.textContent='تم ربط '+names[0]+' مع '+names[1]+'. دخول المندوب بحسابه على صفحة المندوب كافي.';
 });
 void render().catch(e=>{status.textContent=e.code==='permission-denied'?'تعذر قراءة الصلاحيات. جرب حساب Google الصحيح.':e.message;});
