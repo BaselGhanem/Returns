@@ -1,4 +1,4 @@
-import {db,collection,query,where,limit} from '../firebase.js';
+import {db,collection,query,where,limit,startAfter} from '../firebase.js';
 import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
 import {requireReturnsAuth} from '../auth.js';
 const clean=v=>typeof v==='string'?v.trim():'';
@@ -132,6 +132,10 @@ const failures={
   'invalid-manifest':'في دفعة مكتملة فيها بيانات غير متطابقة مع إيصال الرفع.',
   'invalid-chunk':'في جزء مبيعات غير مطابق لدفعة الرفع المسجلة.',
   'invalid-sale-row':'في سطر مبيعات ناقص، مكرر، أو فيه كمية غير صالحة.',
+  'unavailable':'انقطع الاتصال بفايربيس أثناء قراءة أجزاء المبيعات.',
+  'deadline-exceeded':'انتهت مهلة قراءة جزء من المبيعات.',
+  'resource-exhausted':'فايربيس أوقف القراءة بسبب حد الخدمة.',
+  'failed-precondition':'فايربيس رفض استعلام المبيعات بسبب إعداد ناقص.',
   'permission-denied':'صلاحية قراءة المبيعات من الخادم غير متاحة لهالحساب.'
 };
 function balancesReport(source){
@@ -194,10 +198,21 @@ async function run(){
     caption='أجود التلهوني فقط (مش كل الصيدليات)';
   }else{
     for(const [index,m] of manifests.entries()){
-      status.textContent='عم نفحص دفعة '+(index+1)+' من '+manifests.length+'...';
-      const rows=(await getDocsFromServer(query(chunksRef,where('sourceUploadId','==',m.id),limit(m.documents+1)))).docs.map(toData);
-      if(rows.length!==m.documents)throw Error('incomplete-snapshot');
-      chunks.push(...rows);
+      const filter=where('sourceUploadId','==',m.id), pageSize=120;
+      let cursor,lastId,read=0;
+      do {
+        status.textContent='عم نفحص دفعة '+(index+1)+' من '+manifests.length+' · '+read+' من '+m.documents+' جزء';
+        const constraints=[filter,...(cursor?[startAfter(cursor)]:[]),limit(Math.min(pageSize,m.documents+1-read))];
+        const docs=(await getDocsFromServer(query(chunksRef,...constraints))).docs;
+        const tail=docs.at(-1);
+        if(tail?.id && tail.id===lastId)throw Error('incomplete-snapshot');
+        read+=docs.length;
+        if(read>m.documents)throw Error('incomplete-snapshot');
+        for(const doc of docs)chunks.push(toData(doc));
+        if(!tail)break;
+        cursor=tail;lastId=tail.id;
+      }while(read<=m.documents);
+      if(read!==m.documents)throw Error('incomplete-snapshot');
     }
   }
   const later=(await getDocsFromServer(completeRef)).docs.map(toData);
@@ -213,7 +228,7 @@ async function run(){
   const labels={'same-day-price-review-required':'أرصدة بأكثر من سعر في اليوم نفسه','invalid-sale-line':'أرصدة فيها تاريخ أو سطر بيع غير صالح','invalid-unit-price':'أرصدة بسعر غير صالح','precision-review-required':'أرصدة بحاجة مراجعة دقة السعر','quantity-mismatch':'أرصدة فيها فرق كمية'};
   for(const [code,count] of Object.entries(report.held))fact(labels[code]||'أرصدة تحتاج مراجعة سعرية إضافية',count);
   status.textContent=(sample?'خلص فحص نطاق أجود، مش كل الصيدليات.':'خلص فحص كل المبيعات المرفوعة.')+' هيدا مش فحص للحجوزات الحالية، وما تم تعديل أي شي.';
- }catch(e){status.textContent=failures[e.code]||failures[e.message]||'ما قدرنا نكمل فحص البيانات من الخادم.';}
+ }catch(e){status.textContent=failures[e.code]||failures[e.message]||('ما قدرنا نكمل فحص البيانات من الخادم.'+(/^[a-z][a-z-]{2,35}$/.test(e.code||'')?' ('+e.code+')':''));}
  finally{button.disabled=false;}
 }
 by('runBalance').onclick=run;
