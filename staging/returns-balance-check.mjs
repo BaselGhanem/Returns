@@ -1,6 +1,7 @@
-import {db,collection,query,where,limit,startAfter} from '../firebase.js';
-import {getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js';
+import {getApp} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js';
+import {getFirestore,collection,query,where,limit,startAfter,getDocs as getDocsFromServer} from 'https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-lite.js';
 import {requireReturnsAuth} from '../auth.js';
+const db=getFirestore(getApp('returns-app'));
 const clean=v=>typeof v==='string'?v.trim():'';
 const itemKey=v=>clean(v).toLocaleLowerCase('ar').replace(/\s+/g,' ');
 const whole=v=>Number.isSafeInteger(v)&&v>=0;
